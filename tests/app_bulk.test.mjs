@@ -54,7 +54,7 @@ function page(rows, chosen = []) { // the selection and the EDIT menu over stubs
     toSample: (row) => row,
     api: (method, path, body) => { patches.push([Number(path.split('/').pop()), body]); return Promise.resolve(body); },
   };
-  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), lineSource('var MENU_CLOSE'), ...NAMES.map(fn)];
+  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), lineSource('var MENU_CLOSE'), lineSource('var NEW_VALUE_RE'), ...NAMES.map(fn)];
   return { ...lift(parts, NAMES, scope), state, patches, samples };
 }
 const type = (p, text) => [...text].forEach((ch) => p.menuKey(key(ch)));

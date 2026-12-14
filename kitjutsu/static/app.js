@@ -110,7 +110,7 @@ function formatText() { var f = packFormat(); return f.label + ', ' + (f.channel
 
 // ---------- fields: one letter each ----------
 var FIELDS = {
-  i: { name: 'Instrument', get: function (s) { return s.inst; }, setValues: INSTS.concat(['clear']), patch: function (v) { return { inst: v === 'clear' ? null : v }; } },
+  i: { name: 'Instrument', get: function (s) { return s.inst; }, setValues: INSTS.concat(['clear']), open: true, patch: function (v) { return { inst: v === 'clear' ? null : v }; } },
   s: { name: 'Style', get: function (s) { return s.style; }, setValues: STYLES, patch: function (v) { return { style: v === 'clear' ? null : v }; } },
   k: { name: 'Key', get: function (s) { return s.key || 'none'; }, setValues: KEYS.concat(['clear']), order: KEYS.concat(['none', 'clear']), patch: function (v) { return { key: v === 'clear' ? null : v }; } },
   e: { name: 'Energy', get: function (s) { return energyBucket(s.energy); }, order: ['low (1 to 2)', 'medium (3)', 'high (4 to 5)', 'not measured'], setValues: ['1', '2', '3', '4', '5'], patch: function (v) { return { energy: Number(v) }; } },
@@ -945,7 +945,7 @@ function menuPickCells(w, rows) { // the typed letters with the completion in gr
   for (var i = 0; i < room; i++) {
     var at = page * room + i, o = options[at];
     if (!o) { cells.push(i === 0 && !options.length ? span('d', fit(' No value matches.', w)) : fit('', w)); continue; }
-    var label = o.typed ? 'name holds "' + o.value + '"' : String(o.value);
+    var label = o.typed ? 'name holds "' + o.value + '"' : (o.fresh ? 'new: ' : '') + String(o.value);
     var text = fit((at === pick.idx ? '> ' : '  ') + fit(label, w - 10) + (o.count != null ? String(o.count).padStart(7) : ''), w);
     cells.push(at === pick.idx ? span('on', text) : esc(text));
   }
@@ -1077,6 +1077,7 @@ function applyBulk(key, value) { // one sample after the other; a sample that th
 }
 
 // ---------- picker: one line that filters a field, sets a field or takes words ----------
+var NEW_VALUE_RE = /^[a-z0-9 _-]{1,24}$/; // a new tag or instrument: the words the server takes
 var TEXT_LABELS = { n: ' NAME OF THE PACK: ', '/': ' WORDS IN THE NAME: ', r: ' NAME IN THE PACK (empty = the file name): ' };
 function pickerOptions(p) { // p: the one-line picker, or a value list of a menu
   p = p || state.picker;
@@ -1086,14 +1087,15 @@ function pickerOptions(p) { // p: the one-line picker, or a value list of a menu
     [].concat(field.get(s)).forEach(function (v) { counts.set(v, (counts.get(v) || 0) + 1); });
   });
   var values = p.mode === 'set' && field.setValues ? field.setValues.slice() : Array.from(counts.keys());
+  if (p.mode === 'set' && field.open) counts.forEach(function (n, v) { if (values.indexOf(v) === -1) values.push(v); }); // the instruments made before
   values.sort(function (a, b) {
     if (field.order) return field.order.indexOf(a) - field.order.indexOf(b);
     return (counts.get(b) || 0) - (counts.get(a) || 0) || String(a).localeCompare(String(b));
   });
-  var q = p.q.toLowerCase();
+  var q = p.q.toLowerCase().replace(/\s+/g, ' ').trim();
   var options = completeOrder(values.filter(function (v) { return String(v).toLowerCase().indexOf(q) !== -1; }).map(function (v) { return { value: v, count: counts.get(v) || 0 }; }), q);
-  var isNewTag = p.mode === 'set' && field.multi && q && !options.some(function (o) { return o.value === q; });
-  if (isNewTag) options.push({ value: q, count: 0, fresh: true });
+  var isNew = p.mode === 'set' && (field.multi || field.open) && NEW_VALUE_RE.test(q) && !options.some(function (o) { return o.value === q; });
+  if (isNew) options.push({ value: q, count: 0, fresh: true }); // Enter makes it: a new tag, or a new instrument
   return options;
 }
 function promptLine(W) {
@@ -1114,7 +1116,7 @@ function promptLine(W) {
     html += i === p.idx ? span('on', cell) : esc(cell);
     used += cell.length;
   }
-  if (!options.length) html += span('d', FIELDS[p.field].multi && p.mode === 'set' ? 'Type a new tag, then press Enter.' : 'No value matches.');
+  if (!options.length) html += span('d', p.mode === 'set' && (FIELDS[p.field].multi || FIELDS[p.field].open) ? 'Use letters, digits, spaces, - and _ only. 24 characters maximum.' : 'No value matches.');
   return html;
 }
 function openPicker(fieldKey, mode, label) { // label: the words before a text, when they change (a marker gives its time)

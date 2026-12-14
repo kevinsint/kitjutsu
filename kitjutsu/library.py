@@ -88,7 +88,6 @@ CLASSES = {
     "fx": {"fx", "sfx", "riser", "risers", "impact", "impacts", "sweep", "effects"},
 }
 NOT_KNOWN = "not known"
-INSTRUMENTS = [*CLASSES, "recording", NOT_KNOWN]
 LOOP_WORDS = {"loop", "loops"}
 
 # Pack-name phrase -> style. The first phrase found wins, so the more precise ones come first.
@@ -492,6 +491,14 @@ def clean_tags(value) -> list:
     return tags
 
 
+def clean_instrument(value) -> str:
+    """A known instrument, or a new one that the person names: the same words as a tag."""
+    name = " ".join(value.split()).lower() if isinstance(value, str) else None
+    if name is None or not TAG_RE.fullmatch(name):
+        raise ApiError(400, "An instrument is 1 to 24 characters: letters, digits, space, _ or -")
+    return name
+
+
 def clean_edit(body) -> dict:
     """The edits of a PATCH body, checked one by one."""
     if not isinstance(body, dict) or not body:
@@ -499,7 +506,7 @@ def clean_edit(body) -> dict:
     unknown = set(body) - PATCH_FIELDS
     if unknown:
         raise ApiError(400, f"Unknown field: {sorted(unknown)[0]}")
-    allowed = {"inst": INSTRUMENTS, "style": STYLES, "key": KEYS}
+    allowed = {"style": STYLES, "key": KEYS}
     for field, values in allowed.items():
         if field in body and body[field] is not None and body[field] not in values:
             raise ApiError(400, f"{field} must be one of: {', '.join(values)}")
@@ -508,6 +515,8 @@ def clean_edit(body) -> dict:
     if "rejected" in body and not isinstance(body["rejected"], bool):
         raise ApiError(400, "rejected must be true or false")
     edit = dict(body)
+    if edit.get("inst") is not None:
+        edit["inst"] = clean_instrument(edit["inst"])
     if "tags" in edit:
         edit["tags"] = clean_tags(edit["tags"])
     return edit

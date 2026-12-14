@@ -376,7 +376,7 @@ class PatchTests(SampleTestCase):
         return self.http.patch(f"/api/samples/{self.id_of(KICK)}", json=body)
 
     def test_bad_values_are_400_with_an_error(self):
-        bad_bodies = [{"inst": "tuba"}, {"energy": 9}, {"energy": "3"}, {"energy": True},
+        bad_bodies = [{"inst": "a/b"}, {"inst": "x" * 25}, {"inst": ""}, {"inst": 3}, {"energy": 9}, {"energy": "3"}, {"energy": True},
                       {"tags": ["a/b"]}, {"tags": ["x" * 10_000]}, {"tags": "dark"},
                       {"tags": [3]}, {"tags": [""]}, {"tags": ["ok"] * 200}, {"rejected": "yes"},
                       {"style": "polka"}, {"key": "H"}, {"colour": "red"}, {"labels": ["old"]}, {}, ["inst"]]
@@ -385,6 +385,11 @@ class PatchTests(SampleTestCase):
                 resp = self.patch(body)
                 self.assertEqual(resp.status_code, 400)
                 self.assertIn("error", resp.get_json())
+
+    def test_a_new_instrument_is_made_by_naming_it(self):
+        resp = self.patch({"inst": "  Tuba Low "})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json()["inst"], "tuba low")
 
     def test_a_body_that_is_not_json_is_400(self):
         resp = self.http.patch(f"/api/samples/{self.id_of(KICK)}", data="nope", content_type="text/plain")
