@@ -16,6 +16,8 @@ var play = null; // the sound that plays: { kind: 'clock' | 'media', ... }
 
 function nowMs() { return performance.timeOrigin + performance.now(); }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+var DB_FLOOR = 48; // the waveform height is in decibels: full height is 0 dBFS, the zero line is -48 dBFS
+function dbHeight(v) { var a = Math.abs(v); return a <= Math.pow(10, -DB_FLOOR / 20) ? 0 : Math.sign(v) * Math.min(1, 1 + 20 * Math.log10(a) / DB_FLOOR); }
 function report(text, err) { // to the page, which shows it on the status line
   console.error('kitjutsu scope: ' + text, err && err.message);
   self.postMessage({ type: 'error', text: text + ': ' + ((err && err.message) || 'unknown error') });
@@ -193,7 +195,7 @@ function clipColumns(g, ranges, draw, color) { // draws only inside the given ra
   draw(color);
   g.restore();
 }
-function paint() { // full height is 0 dBFS, so a quiet sample looks quiet
+function paint() { // full height is 0 dBFS, on a decibel scale (dbHeight), so a quiet sample still shows
   if (!waveG) return;
   var f = frame, canvas = waveG.canvas;
   if (!f || !f.src) { canvas.width = canvas.width; return; } // a new width clears the canvas
@@ -206,7 +208,7 @@ function paint() { // full height is 0 dBFS, so a quiet sample looks quiet
   g.globalAlpha = 1;
   var source = sourceFor(f.src, view);
   if (source.ready) {
-    var y = function (v) { return mid - clamp(v, -1, 1) * mid * 0.95; };
+    var y = function (v) { return mid - dbHeight(v) * mid * 0.95; };
     var draw = drawerFor(g, source, view, w, y, f.ratio);
     if (!e) draw(f.colors.wave);
     else { clipColumns(g, [[0, xs], [xe, w]], draw, f.colors.edge); clipColumns(g, [[xs, xe]], draw, f.colors.part); }
