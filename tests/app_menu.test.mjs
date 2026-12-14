@@ -218,7 +218,7 @@ test('the filters menu shows each key with the value on now', () => {
   const lines = menuLines();
   assert.match(lines.find((l) => l.startsWith('[I]')), /instrument +kick$/);
   assert.match(lines.find((l) => l.startsWith('[D]')), /folder +Drums\/\*$/);
-  assert.match(lines.find((l) => l.startsWith('[S]')), /style +-$/);
+  assert.match(lines.find((l) => l.startsWith('[S]')), /style +$/); // no filter: the value is blank
   assert.ok(lines.some((l) => l.startsWith('[/] words in the name')));
   state.menu = 'settings';
   assert.match(menuLines()[0], /^\[F\] export format +Digitakt, mono$/);

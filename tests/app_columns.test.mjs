@@ -1,0 +1,87 @@
+// Tests for the columns of the library and the pack (static/app.js): each row keeps one space before the frame,
+// the length reads hh:mm:ss.mmm, the energy is a bar with no number, and a missing value is blank.
+// The real functions are lifted from app.js by name (the page boots on load, so it is not imported).
+// Run from the repo root: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const SOURCE = readFileSync(new URL('../kitjutsu/static/app.js', import.meta.url), 'utf8');
+
+function functionSource(name) { // a top-level function, from its line to the brace that closes it
+  const start = SOURCE.indexOf('\nfunction ' + name + '(');
+  assert.notEqual(start, -1, 'function ' + name + ' in app.js');
+  let depth = 0;
+  for (let at = SOURCE.indexOf('{', start); at < SOURCE.length; at++) {
+    if (SOURCE[at] === '{') depth++;
+    if (SOURCE[at] === '}' && --depth === 0) return SOURCE.slice(start, at + 1);
+  }
+  throw new Error('no end for function ' + name);
+}
+function lift(names, scope = {}) {
+  const body = names.map(functionSource).join('\n') + '\nreturn {' + names.join(', ') + '};';
+  return new Function(...Object.keys(scope), body)(...Object.values(scope));
+}
+
+const NAMES = ['esc', 'span', 'pad2', 'fit', 'cell', 'energyBar', 'keyText', 'instText', 'stem', 'lengthText', 'libColumns', 'libText', 'libCell', 'libCells', 'setCells', 'sortHead', 'packName'];
+const FULL = { id: 1, name: 'KICK_deep_and_long_name_of_a_sample.wav', inst: 'kick', key: 'Cm', len: 3725.4567, energy: 3, date: '2026-12-01', rejected: false };
+const BARE = { id: 2, name: 'x.wav', inst: 'perc', key: '', len: 0.25, energy: null, date: '', rejected: false };
+function page() {
+  const state = { side: 'lib', sel: 0, chosen: [], set: [1, 2], setSel: 0, names: {}, filters: [], sort: null, index: null };
+  const scope = { state, BOLD: { on: true }, samples: [FULL, BARE], visible: () => [FULL, BARE], byId: (id) => (id === 1 ? FULL : BARE),
+    clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), exportFolder: () => 'Digitakt', filterText: () => '', emptyLibText: () => '' };
+  return { ...lift(NAMES, scope), state };
+}
+const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
+test('the length reads hh:mm:ss.mmm, rounded to the millisecond', () => {
+  const p = page();
+  assert.equal(p.lengthText(0.25), '00:00:00.250');
+  assert.equal(p.lengthText(3725.4567), '01:02:05.457');
+  assert.equal(p.lengthText(59.9996), '00:01:00.000'); // never 00:00:60.000
+});
+
+test('the energy is a bar with no number, and blank when not measured', () => {
+  const p = page();
+  assert.equal(p.energyBar(3), '▓▓▓░░');
+  assert.equal(p.energyBar(null), '');
+});
+
+test('a missing key, energy or date is blank, never a dash', () => {
+  const p = page();
+  const row = plain(p.libCell(BARE, false, p.libColumns(120), 120));
+  assert.ok(!/ - /.test(row) && !/-\s*$/.test(row), row);
+  assert.equal(p.keyText(BARE), '');
+});
+
+test('every row of the library and the pack is exactly w wide and ends with a space before the frame', () => {
+  for (let w = 30; w <= 140; w++) {
+    const p = page();
+    const lib = p.libCells(w, 3).map(plain), set = p.setCells(w, 3).map(plain);
+    p.state.sel = 1; p.state.side = 'set';
+    const other = p.libCells(w, 3).map(plain).concat(p.setCells(w, 3).map(plain));
+    for (const line of lib.concat(set, other)) {
+      assert.equal(line.length, w, `w=${w} "${line}"`);
+      assert.ok(line.endsWith(' '), `w=${w} "${line}"`);
+    }
+  }
+});
+
+test('the length is never cut when its column shows', () => {
+  for (let w = 30; w <= 140; w++) {
+    const p = page();
+    const c = p.libColumns(w);
+    const lib = plain(p.libCell(FULL, false, c, w)), set = plain(p.setCells(w, 3)[2]);
+    if (c.len) assert.ok(lib.includes('01:02:05.457'), `lib w=${w} "${lib}"`);
+    if (w >= 46) assert.ok(set.includes('01:02:05.457'), `set w=${w} "${set}"`);
+  }
+});
+
+test('the edit menu says "none" for a blank value, and the screen stays blank', () => {
+  const state = { menu: 'bulk', menuSel: 0, chosen: [1, 2], menuPick: null };
+  const scope = { state, MENU_ITEMS: { bulk: ['e', 'r'] }, plural: (n, w) => n + ' ' + w + 's', menuLabel: (k) => ({ e: 'Energy', r: 'Remove a tag' })[k], bulkValue: () => '' };
+  const { menuWords } = lift(['menuWords'], scope);
+  assert.equal(menuWords(), 'Edit 2 selected samples. Energy none.');
+  state.menuSel = 1;
+  assert.equal(menuWords(), 'Edit 2 selected samples. Remove a tag.');
+});

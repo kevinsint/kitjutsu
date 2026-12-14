@@ -91,6 +91,18 @@ test('] jumps to the next marker, [ to the one before', () => {
   assert.deepEqual(p.calls.at(-1), ['play', 10]);
 });
 
+test('on a Canadian French (CSA) keyboard, ^ and ç on the keys of [ and ] jump too', () => {
+  const p = withMarkers({ position: 20, playing: 7 });
+  assert.equal(p.markerKey(key('ç', { code: 'BracketRight' })), true);
+  assert.deepEqual(p.calls.at(-1), ['play', 30]);
+  assert.equal(p.markerKey(key('Dead', { code: 'BracketLeft' })), true); // ^ is a dead key: its key is "Dead"
+  assert.deepEqual(p.calls.at(-1), ['play', 10]);
+  assert.equal(p.markerKey(key('^', { code: 'BracketLeft' })), true); // a layout where ^ is not a dead key
+  assert.equal(p.markerKey(key('[', { code: 'BracketLeft' })), true);
+  assert.equal(p.markerKey(key(']', { code: 'BracketRight' })), true);
+  assert.equal(p.markerKey(key('Dead', { code: 'Quote' })), false); // another dead key does nothing
+});
+
 test('[ just after a marker goes to the one before it, not back to the same', () => {
   const p = withMarkers({ position: 30.1, playing: 7 });
   p.jumpMarker(-1);
@@ -139,7 +151,7 @@ test('the marker keys: M, Shift+M, [ and ]', () => {
 test('an open marker label goes before the side keys in onKey', () => {
   assert.match(fn('onKey'), /markerKey\(ev\)/);
   for (const side of ['  lib:', '  set:', '  edit:']) {
-    assert.match(lineSource(side), /'\[M\] add marker', '\[Shift\+M\] delete marker', '\[\[ \]\] jump to marker'/);
+    assert.match(lineSource(side), /'\[M\] add marker', '\[Shift\+M\] delete marker', '\[\[ \]\] or \[\^ ç\] jump to marker'/);
   }
 });
 

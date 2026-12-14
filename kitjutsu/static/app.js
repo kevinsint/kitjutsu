@@ -39,9 +39,10 @@ function fit(text, n) { // exactly n characters: one line stays one line
   if (n <= 0) return '';
   return text.length > n ? text.slice(0, n - 1) + '~' : text + ' '.repeat(n - text.length);
 }
+function cell(text, w) { return fit(text, w - 1) + (w > 0 ? ' ' : ''); } // a row of a pane: w characters, the last one a space before the frame
 function count(n) { return Number(n).toLocaleString('en-US'); }
-function energyBar(e) { return e == null ? '-' : e + ' ' + '▓'.repeat(e) + '░'.repeat(5 - e); }
-function keyText(s) { return s.key ? s.key + (s.keyGuess ? '?' : '') : '-'; }
+function energyBar(e) { return e == null ? '' : '▓'.repeat(e) + '░'.repeat(5 - e); }
+function keyText(s) { return s.key ? s.key + (s.keyGuess ? '?' : '') : ''; }
 function instText(s) { return s.inst + (s.instGuess ? '?' : ''); } // a guess from the sound ends with ?
 function bpmText(s) { return s.bpm + (s.bpmGuess ? '? BPM (a guess)' : ' BPM'); }
 function keyOrder(key) { // C, Cm, C#, C#m ... B, Bm, then no key
@@ -462,15 +463,15 @@ function flow(items, W, lines) { // puts the key hints on a fixed number of line
   while (out.length < lines) out.push(''); // at least `lines` lines, so the screen does not jump; more when the keys need them
   return out.map(function (text) { return '<span class="d">' + keysHtml(fit(text, W)) + '</span>'; }); // the words are grey
 }
-function keysHtml(text) { return esc(text).replace(/\[[^\]]+\]/g, function (keyName) { return '<span class="k">' + keyName + '</span>'; }); } // the keys are cyan
+function keysHtml(text) { return esc(text).replace(/\[\[ \]\]|\[[^\]]+\]/g, function (keyName) { return '<span class="k">' + keyName + '</span>'; }); } // the keys are cyan; [[ ]] names the two bracket keys
 var LEGENDS = {
   pickText: ['type the words', '[Enter] apply', '[Esc] cancel'],
   pickList: ['type to make the list shorter', '[Left/Right] select', '[Enter] apply', '[Esc] cancel'],
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
-  edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
-  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the pack', '[.] settings', '[Cmd+L] leave the page'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the pack', 'x = marked to delete', '? = a guess from the sound']],
-  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] leave the page'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['PACK', '[Enter] out of the pack', '[N] name the pack', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
+  edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
+  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the pack', '[.] settings', '[Cmd+L] leave the page'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the pack', 'x = marked to delete', '? = a guess from the sound']],
+  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] leave the page'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['PACK', '[Enter] out of the pack', '[N] name the pack', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
   settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
@@ -612,17 +613,20 @@ function detailText() {
   var kind = s.cut ? 'part of ' + (byId(s.cut.src) ? byId(s.cut.src).name : 'a removed file') : s.kind + (s.bpm ? ' ' + bpmText(s) : '');
   return ['folder: ' + (s.dir || libraryName()), kind, 'style: ' + s.style, 'key: ' + (s.key ? keyText(s) + (s.keyGuess ? ' (a guess)' : '') : 'none'), 'tags: ' + (s.tags.join(', ') || 'none')].join(' │ ');
 }
-function libColumns(w) {
-  return { date: w >= 74, key: w >= 64, len: w >= 56, energy: w >= 46,
-    name: w - 15 - (w >= 74 ? 11 : 0) - (w >= 64 ? 6 : 0) - (w >= 56 ? 8 : 0) - (w >= 46 ? 9 : 0) };
+function libColumns(w) { // 16 = the 4 marks, the instrument and the space before the frame
+  return { date: w >= 80, key: w >= 70, len: w >= 62, energy: w >= 47,
+    name: w - 16 - (w >= 80 ? 11 : 0) - (w >= 70 ? 6 : 0) - (w >= 62 ? 13 : 0) - (w >= 47 ? 9 : 0) };
 }
 function libText(c, name, inst, key, len, energy, date) {
-  return fit(name, c.name) + ' ' + fit(inst, 10) + (c.key ? ' ' + fit(key, 5) : '') + (c.len ? ' ' + fit(len, 7) : '') + (c.energy ? ' ' + fit(energy, 8) : '') + (c.date ? ' ' + fit(date, 10) : '');
+  return fit(name, c.name) + ' ' + fit(inst, 10) + (c.key ? ' ' + fit(key, 5) : '') + (c.len ? ' ' + fit(len, 12) : '') + (c.energy ? ' ' + fit(energy, 8) : '') + (c.date ? ' ' + fit(date, 10) : '');
 }
-function lengthText(len) { return len >= 100 ? Math.round(len) + 's' : len.toFixed(2) + 's'; }
+function lengthText(len) { // hh:mm:ss.mmm, from whole milliseconds so that 59.9996 s reads 00:01:00.000
+  var ms = Math.round(len * 1000), sec = Math.floor(ms / 1000);
+  return pad2(Math.floor(sec / 3600)) + ':' + pad2(Math.floor(sec / 60) % 60) + ':' + pad2(sec % 60) + '.' + String(ms % 1000).padStart(3, '0');
+}
 function libCell(s, selected, c, w) {
   var prefix = (selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + (state.set.indexOf(s.id) !== -1 ? '*' : ' ') + (s.rejected ? 'x' : ' ');
-  var text = fit(prefix + libText(c, s.name, instText(s), keyText(s), lengthText(s.len), energyBar(s.energy), s.date || '-'), w);
+  var text = cell(prefix + libText(c, s.name, instText(s), keyText(s), lengthText(s.len), energyBar(s.energy), s.date || ''), w);
   return selected ? span(state.side === 'lib' ? 'on' : 'cur', text) : s.rejected ? span('gone', text) : esc(text);
 }
 function emptyLibText() {
@@ -637,11 +641,11 @@ function libCells(w, rows) {
   state.sel = clamp(state.sel, 0, Math.max(0, list.length - 1));
   var page = Math.floor(state.sel / rows);
   var filters = state.filters.map(filterText).join('  ');
-  var cells = [span('d', fit(' filters: ' + (filters || 'none  (press F)'), w)), span('h', fit('    ' + libText(c, sortHead(1, 'NAME'), sortHead(2, 'INST'), sortHead(3, 'KEY'), sortHead(4, 'LEN'), sortHead(5, 'ENERGY'), sortHead(6, 'DATE')), w))];
+  var cells = [span('d', cell(' filters: ' + (filters || 'none  (press F)'), w)), span('h', cell('    ' + libText(c, sortHead(1, 'NAME'), sortHead(2, 'INST'), sortHead(3, 'KEY'), sortHead(4, 'LEN'), sortHead(5, 'ENERGY'), sortHead(6, 'DATE')), w))];
   for (var i = 0; i < rows; i++) {
     var s = list[page * rows + i];
     if (s) cells.push(libCell(s, page * rows + i === state.sel, c, w));
-    else cells.push(i === 0 && !list.length ? span('d', fit(emptyLibText(), w)) : fit('', w));
+    else cells.push(i === 0 && !list.length ? span('d', cell(emptyLibText(), w)) : cell('', w));
   }
   return cells;
 }
@@ -663,7 +667,7 @@ function infoLines(s) { // every detail of the selected sample, the most useful 
     'inst    ' + instText(s) + (s.instGuess ? ' (a guess)' : '') + '    key ' + keyText(s) + (s.keyGuess ? ' (a guess)' : ''),
     'style   ' + s.style,
     'energy  ' + energyBar(s.energy),
-    'length  ' + (s.len < 60 ? s.len.toFixed(3) + ' s' : clockText(s.len) + '  (' + Math.round(s.len) + ' s)'),
+    'length  ' + lengthText(s.len),
     'format  ' + (fileFormatText(s) || 'not known'),
     'date    ' + (s.date || 'not known'),
     'tags    ' + (s.tags.join(', ') || 'none'),
@@ -671,21 +675,21 @@ function infoLines(s) { // every detail of the selected sample, the most useful 
 }
 function infoCells(w, rows) {
   var lines = infoLines(currentSample()), cells = [ruleHtml('INFO', w, false)];
-  for (var i = 0; i < rows; i++) cells.push(esc(fit(lines[i] !== undefined ? ' ' + lines[i] : '', w)));
+  for (var i = 0; i < rows; i++) cells.push(esc(cell(lines[i] !== undefined ? ' ' + lines[i] : '', w)));
   return cells;
 }
 function setCells(w, rows) {
   state.setPageSize = rows;
   state.setSel = clamp(state.setSel, 0, Math.max(0, state.set.length - 1));
-  var nameW = w - 23;
+  var nameW = w - 30; // the marks, the slot, the instrument, the length and the space before the frame
   var page = Math.floor(state.setSel / rows);
-  var cells = [span('d', fit(' folder: ' + exportFolder() + '/' + state.setName + '/', w)), span('h', fit('  ## ' + '  ' + fit('INST', 8) + ' ' + fit('NAME IN THE PACK', nameW) + ' LEN', w))];
+  var cells = [span('d', cell(' folder: ' + exportFolder() + '/' + state.setName + '/', w)), span('h', cell('  ## ' + '  ' + fit('INST', 8) + ' ' + fit('NAME IN THE PACK', nameW) + ' LEN', w))];
   for (var i = 0; i < rows; i++) {
     var index = page * rows + i;
     var s = index < state.set.length ? byId(state.set[index]) : null;
-    if (!s) { cells.push(i === 0 && !state.set.length ? span('d', fit(' The pack is empty. Press Enter on a sample.', w)) : fit('', w)); continue; }
+    if (!s) { cells.push(i === 0 && !state.set.length ? span('d', cell(' The pack is empty. Press Enter on a sample.', w)) : cell('', w)); continue; }
     var selected = index === state.setSel, flag = s.rejected ? 'x' : packName(s.id) ? 'R' : s.cut ? 'C' : ' ';
-    var text = fit((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + lengthText(s.len), w);
+    var text = cell((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + lengthText(s.len), w);
     cells.push(selected ? span(state.side === 'set' ? 'on' : 'cur', text) : s.rejected ? span('gone', text) : esc(text));
   }
   return cells;
@@ -863,7 +867,7 @@ function menuValue(key) { // what the item shows or sets now
   if (key === 'o') return sortText();
   if (state.menu === 'bulk') return bulkValue(key);
   var on = state.filters.find(function (f) { return f.field === key; });
-  return on ? filterValueText(on) : '-';
+  return on ? filterValueText(on) : '';
 }
 function menuLines() { // the lines of the open menu, as plain text: one per item, then the other keys
   var lines = MENU_ITEMS[state.menu].map(function (key) { return '[' + key.toUpperCase() + '] ' + fit(menuLabel(key), 18) + ' ' + menuValue(key); });
@@ -873,9 +877,9 @@ function menuLines() { // the lines of the open menu, as plain text: one per ite
 function menuCells(w, rows) { // the same number of cells as the list it replaces: a hint line, a free line, then the rows
   if (state.menuPick) return menuPickCells(w, rows);
   var lines = menuLines();
-  var cells = [span('d', fit({ filters: ' A dash means no filter.', settings: ' The settings are saved with the pack.', bulk: ' A value goes to each selected sample.' }[state.menu], w)), fit('', w)];
+  var cells = [span('d', fit({ filters: ' A blank value means no filter.', settings: ' The settings are saved with the pack.', bulk: ' A value goes to each selected sample.' }[state.menu], w)), fit('', w)];
   for (var i = 0; i < rows; i++) {
-    var text = lines[i] !== undefined ? fit((i === state.menuSel ? '>' : ' ') + lines[i], w) : fit('', w);
+    var text = lines[i] !== undefined ? cell((i === state.menuSel ? '>' : ' ') + lines[i], w) : cell('', w);
     cells.push(i === state.menuSel ? span('on', text) : keysHtml(text));
   }
   return cells;
@@ -888,7 +892,7 @@ function nameWords() { // each word of the names in the list, with the number of
   });
   return counts;
 }
-function sortText() { return state.sort ? SORTS[state.sort.col].name + ', ' + SORTS[state.sort.col].words[state.sort.dir === 1 ? 0 : 1] : '-'; }
+function sortText() { return state.sort ? SORTS[state.sort.col].name + ', ' + SORTS[state.sort.col].words[state.sort.dir === 1 ? 0 : 1] : ''; }
 function sortOptions(q) { // each column both ways, then no sort
   var options = [];
   Object.keys(SORTS).forEach(function (col) {
@@ -953,7 +957,10 @@ function menuWords() {
     var verb = menuVerb(pick.key) + menuLabel(pick.key), head = verb.charAt(0).toUpperCase() + verb.slice(1) + (pick.q ? ', typed ' + pick.q : '') + '. ';
     return head + (o ? o.value + (o.count != null ? ', ' + o.count + ' samples' : '') + ', ' + (pick.idx + 1) + ' of ' + options.length + '.' : 'No value matches.');
   }
-  if (state.menu === 'bulk') return 'Edit ' + plural(state.chosen.length, 'selected sample') + '. ' + menuLabel(MENU_ITEMS.bulk[state.menuSel]) + ' ' + bulkValue(MENU_ITEMS.bulk[state.menuSel]) + '.';
+  if (state.menu === 'bulk') {
+    var item = MENU_ITEMS.bulk[state.menuSel], shown = bulkValue(item); // blank on the screen, "none" in words; the remove item has no value
+    return 'Edit ' + plural(state.chosen.length, 'selected sample') + '. ' + menuLabel(item) + (shown ? ' ' + shown : item === 'r' ? '' : ' none') + '.';
+  }
   if (state.menu === 'settings') return 'Settings. Export format ' + formatText() + '. Enter or F lists the formats.';
   var on = state.filters.map(function (f) { return filterText(f).replace('=', ' '); }).join(', ');
   return 'Filters. ' + (on ? 'On now: ' + on + '.' : 'No filter is on.') + ' ' + menuLabel(MENU_ITEMS.filters[state.menuSel]) + ', ' + (state.menuSel + 1) + ' of ' + MENU_ITEMS.filters.length + '.';
@@ -1034,10 +1041,10 @@ function tagCounts(list) { // each tag of the samples, with the number of sample
 function bulkValue(key) { // the value that the selected samples share, or how many values they have
   var list = chosenSamples();
   if (key === 'r') return '';
-  if (key === 't') return tagCounts(list).map(function (o) { return o.value + ' ' + o.count; }).join(', ') || '-';
-  var shown = { i: function (s) { return s.inst; }, s: function (s) { return s.style; }, k: function (s) { return s.key || 'none'; }, e: function (s) { return s.energy == null ? '-' : String(s.energy); } }[key];
+  if (key === 't') return tagCounts(list).map(function (o) { return o.value + ' ' + o.count; }).join(', ') || '';
+  var shown = { i: function (s) { return s.inst; }, s: function (s) { return s.style; }, k: function (s) { return s.key || 'none'; }, e: function (s) { return s.energy == null ? '' : String(s.energy); } }[key];
   var values = Array.from(new Set(list.map(shown)));
-  return values.length === 1 ? values[0] : values.length ? values.length + ' values' : '-';
+  return values.length === 1 ? values[0] : values.length ? values.length + ' values' : '';
 }
 function bulkOptions(pick, q) { // remove a tag: the tags of the selection; the others: the values the field can take
   if (pick.key !== 'r') return pickerOptions({ field: pick.key, mode: 'set', q: pick.q });
@@ -1538,7 +1545,8 @@ function jumpMarker(dir) { // ] the next marker, [ the one before: [ just after 
 function markerKey(ev) { // in the library, the pack and the editor
   var k = ev.key;
   if (k === 'm') askMarker(); else if (k === 'M') deleteNearestMarker();
-  else if (k === '[') jumpMarker(-1); else if (k === ']') jumpMarker(1);
+  else if (k === '[' || k === '^' || (k === 'Dead' && ev.code === 'BracketLeft')) jumpMarker(-1); // ^ ç: the same keys on a CSA keyboard, where ^ is a dead key
+  else if (k === ']' || k === 'ç') jumpMarker(1);
   else return false;
   return true;
 }
