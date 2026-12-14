@@ -2,7 +2,9 @@
 """The sound-guess worker of Kitjutsu: an instrument for a file whose name gives none, a tempo for a loop.
 
 The app's scan runs it with the same interpreter, when the ml extra is installed:
-    python -m kitjutsu.ml.worker --db <index.sqlite> --assets <library folder>
+    python -m kitjutsu.ml.worker --db <index.sqlite>
+
+Each file's path is its source folder (table `sources`) then its rel.
 
 Three steps, each one only on what changed since the last run:
   1. vectors: a CLAP vector for each present file with no vector for its file time;
@@ -50,7 +52,8 @@ BUSY_TIMEOUT_MS = 30_000
 
 # Present files with no vector for their file time. Above ENERGY_MAX_BYTES a file is never embedded (long recordings).
 STALE_VECTORS_SQL = """
-SELECT s.id, s.rel, s.mtime_ns FROM samples s LEFT JOIN vectors v ON v.sample_id = s.id
+SELECT s.id, so.path || '/' || s.rel AS path, s.mtime_ns FROM samples s JOIN sources so ON so.id = s.source_id
+LEFT JOIN vectors v ON v.sample_id = s.id
 WHERE s.rel IS NOT NULL AND s.present = 1 AND s.size < :max_bytes AND (v.sample_id IS NULL OR v.mtime_ns != s.mtime_ns)
 ORDER BY s.id
 """
@@ -59,7 +62,8 @@ INSERT INTO vectors (sample_id, mtime_ns, vec) VALUES (?, ?, ?)
 ON CONFLICT(sample_id) DO UPDATE SET mtime_ns = excluded.mtime_ns, vec = excluded.vec
 """
 BPM_PENDING_SQL = """
-SELECT s.id, s.rel, s.mtime_ns FROM samples s LEFT JOIN guesses g ON g.sample_id = s.id AND g.mtime_ns = s.mtime_ns
+SELECT s.id, so.path || '/' || s.rel AS path, s.mtime_ns FROM samples s JOIN sources so ON so.id = s.source_id
+LEFT JOIN guesses g ON g.sample_id = s.id AND g.mtime_ns = s.mtime_ns
 WHERE s.rel IS NOT NULL AND s.present = 1 AND s.kind = 'loop' AND s.bpm IS NULL AND COALESCE(g.bpm_done, 0) = 0
 ORDER BY s.id
 """
@@ -187,26 +191,26 @@ def stale_vector_rows(conn: sqlite3.Connection) -> list:
     return conn.execute(STALE_VECTORS_SQL, {"max_bytes": library.ENERGY_MAX_BYTES}).fetchall()
 
 
-def embed_pending(conn: sqlite3.Connection, assets: Path, embed_fn, emit) -> None:
+def embed_pending(conn: sqlite3.Connection, embed_fn, emit) -> None:
     """A vector for each stale file, EMBED_BATCH at a time. A file that fails gets a NULL vector: not tried again until it changes."""
     rows = stale_vector_rows(conn)
     emit("vectors", 0, len(rows))
     for start in range(0, len(rows), EMBED_BATCH):
         batch = rows[start:start + EMBED_BATCH]
-        vectors = embed_fn([assets / row["rel"] for row in batch])
+        vectors = embed_fn([Path(row["path"]) for row in batch])
         with conn:
             conn.executemany(UPSERT_VECTOR_SQL, [(row["id"], row["mtime_ns"], unit_bytes(vec))
                                                  for row, vec in zip(batch, vectors, strict=True)])
         emit("vectors", start + len(batch), len(rows))
 
 
-def measure_bpm_pending(conn: sqlite3.Connection, assets: Path, bpm_fn, emit) -> None:
+def measure_bpm_pending(conn: sqlite3.Connection, bpm_fn, emit) -> None:
     """The tempo of each loop whose name gives none; a guess only at BPM_MIN_CONFIDENCE or more, but measured once either way."""
     rows = conn.execute(BPM_PENDING_SQL).fetchall()
     emit("bpm", 0, len(rows))
     for done, row in enumerate(rows, start=1):
         try:
-            tempo, confidence = bpm_fn(assets / row["rel"])
+            tempo, confidence = bpm_fn(Path(row["path"]))
         except WorkerError as error:
             log.warning("no bpm for sample %s: %s", row["id"], error)
             tempo, confidence = None, None
@@ -297,28 +301,27 @@ def essentia_tempo():
 # ---------------------------------------------------------------------------
 
 
-def run(db_path: Path, assets: Path, embed_fn=None, bpm_fn=None, emit=print_progress) -> None:
+def run(db_path: Path, embed_fn=None, bpm_fn=None, emit=print_progress) -> None:
     """The three steps. The model and Essentia load only when a step has work for them."""
     with closing(connect(db_path)) as conn:
         if embed_fn is None and stale_vector_rows(conn):
             embed_fn = clap_embedder()
-        embed_pending(conn, assets, embed_fn, emit)
+        embed_pending(conn, embed_fn, emit)
         if bpm_fn is None and conn.execute(BPM_PENDING_SQL).fetchone():
             bpm_fn = essentia_tempo()
-        measure_bpm_pending(conn, assets, bpm_fn, emit)
+        measure_bpm_pending(conn, bpm_fn, emit)
         guess_instruments(conn, emit)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Guess instruments and tempos from the sound for Kitjutsu.")
     parser.add_argument("--db", type=Path, required=True, help="the app's index.sqlite")
-    parser.add_argument("--assets", type=Path, required=True, help="the library folder the index is relative to")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     try:
-        run(args.db, args.assets)
+        run(args.db)
     except (sqlite3.Error, OSError, RuntimeError, ImportError) as error:
-        detail = library.scrub_paths(str(error), [args.db, args.assets])
+        detail = library.scrub_paths(str(error), [args.db])  # scrub_paths also cuts every other absolute folder
         log.error("stopped: %s: %s", type(error).__name__, detail)
         return 1
     return 0

@@ -43,16 +43,19 @@ the extra pins that exact release, so no pre-release flag is necessary.
 ## Run
 
 ```sh
-kitjutsu ~/Music/Samples
+kitjutsu
 ```
 
-The page opens in your browser at `http://127.0.0.1:8867/`. Kitjutsu remembers the
-folder, so the next time `kitjutsu` alone is enough.
+The page opens in your browser at `http://127.0.0.1:8867/`. Press `.` for the settings:
+`A` adds a source folder of your samples (Tab completes the path), as many as you want,
+and `X` sets the export folder. Backspace on a source folder removes it; its samples come
+back with their edits when you add it again. Kitjutsu remembers the folders.
+`D` shows each source folder at the top of the folder tree.
 
 | Option | What it does |
 |---|---|
-| `LIBRARY` | The folder of your samples. The pack of a sample is its first folder under this one. |
-| `--export DIR` | Where kits are written. Default: `<library>/Kitjutsu Packs` (the scan skips it). |
+| `FOLDER ...` | Source folders to add, as the settings menu does. The pack of a sample is its first folder under its source folder. |
+| `--export DIR` | Where kits are written. Inside a source folder is fine: the scan skips it. |
 | `--data DIR` | Where the index, the cache and the settings are kept (see below). |
 | `--port 8867`, `--host 127.0.0.1` | Where the server listens. |
 | `--no-browser` | Do not open the page. |
@@ -94,7 +97,7 @@ screen always shows the keys of the current view.
 - Linux: `$XDG_DATA_HOME/kitjutsu` (default `~/.local/share/kitjutsu`)
 
 It holds `index.sqlite` (your tags, edits, markers and the kit), a cache of
-waveforms and converted audio, and `settings.json` (the library and export folders).
+waveforms and converted audio, and `settings.json` (the source and export folders).
 Your audio files stay where they are.
 
 ## Development

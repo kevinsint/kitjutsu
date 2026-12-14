@@ -114,7 +114,7 @@ class SampleTestCase(unittest.TestCase):
 
     def build(self, assets=None, start_scan=False, guess_python=None):
         # The Trash is in the temp root: the real Trash is never touched.
-        return sample_app.make_app(assets or self.assets, self.export_root, self.data_dir, self.root / ".Trash",
+        return sample_app.make_app([assets or self.assets], self.export_root, self.data_dir, self.root / ".Trash",
                                    guess_python=guess_python, start_scan=start_scan)
 
     def samples(self) -> list:
@@ -141,11 +141,12 @@ class FieldTests(SampleTestCase):
         self.assertEqual(self.by_name("Clap Mono.wav")["pack"], "Claps")
         self.assertEqual(self.by_name("ZOOM0003.wav")["pack"], "2025-04-05")
 
-    def test_a_folder_label_starts_at_the_library_name_or_at_home(self):
-        library_dir = Path("/data/Samples")
-        self.assertEqual(library.folder_label(library_dir / "Packs", library_dir), "Samples/Packs")
-        self.assertEqual(library.folder_label(Path.home() / "Packs", library_dir), "~/Packs")
-        self.assertEqual(library.folder_label(Path("/Volumes/Card/Packs"), library_dir), "/Volumes/Card/Packs")
+    def test_a_folder_label_starts_at_its_source_label_or_at_home(self):
+        sources = [("Samples", Path("/data/Samples")), ("Card", Path("/Volumes/Card"))]
+        self.assertEqual(library.folder_label(Path("/data/Samples/Packs"), sources), "Samples/Packs")
+        self.assertEqual(library.folder_label(Path("/Volumes/Card/Packs"), sources), "Card/Packs")
+        self.assertEqual(library.folder_label(Path.home() / "Packs", sources), "~/Packs")
+        self.assertEqual(library.folder_label(Path("/srv/Packs"), sources), "/srv/Packs")
 
     def test_the_pack_is_the_top_folder_whatever_its_name(self):
         self.assertEqual(library.pack_of(PurePosixPath("Samples/Vendor Pack/Kicks/Kick.wav")), "Samples")
@@ -263,10 +264,11 @@ class EnergyTests(SampleTestCase):
 
     def test_status_is_idle_after_a_scan(self):
         status = self.http.get("/api/status").get_json()
-        self.assertEqual(set(status), {"indexing", "phase", "done", "total", "samples", "errors", "assets_ok", "guesses",
-                                       "library", "export"})
-        self.assertEqual((status["indexing"], status["phase"], status["assets_ok"]), (False, "idle", True))
-        self.assertEqual((status["library"], status["export"]), ("Assets", "Assets/Digitakt"))  # names, as the page shows them
+        self.assertEqual(set(status), {"indexing", "phase", "done", "total", "samples", "errors", "guesses",
+                                       "sources", "export"})
+        self.assertEqual((status["indexing"], status["phase"]), (False, "idle"))
+        self.assertEqual(status["sources"], [{"label": "Assets", "ok": True}])
+        self.assertEqual(status["export"], "Assets/Digitakt")  # names, as the page shows them
         self.assertEqual(status["guesses"], "not installed")  # built with no guess interpreter
 
 
@@ -564,18 +566,18 @@ class ExportTests(SampleTestCase):
 
 
 class FolderTests(SampleTestCase):
-    def test_each_row_has_its_folder_relative_to_the_assets_root(self):
-        self.assertEqual(self.by_name("DHG_Kick_01.wav")["dir"], "Deep House Grooves (a1b2c3d4e5f6)/Kicks")
-        self.assertEqual(self.by_name("ZOOM0003.wav")["dir"], "2025-04-05/Take 1")
+    def test_each_row_has_its_folder_from_its_source_label(self):
+        self.assertEqual(self.by_name("DHG_Kick_01.wav")["dir"], "Assets/Deep House Grooves (a1b2c3d4e5f6)/Kicks")
+        self.assertEqual(self.by_name("ZOOM0003.wav")["dir"], "Assets/2025-04-05/Take 1")
 
     def test_a_part_has_the_folder_of_its_source(self):
         part = self.make_part(self.id_of(KICK), 0.1, 0.3).get_json()
-        self.assertEqual(part["dir"], "Deep House Grooves (a1b2c3d4e5f6)/Kicks")
+        self.assertEqual(part["dir"], "Assets/Deep House Grooves (a1b2c3d4e5f6)/Kicks")
 
-    def test_a_file_at_the_root_has_an_empty_folder(self):
+    def test_a_file_at_the_top_of_a_source_has_the_source_label_as_folder(self):
         shutil.copy(self.assets / CLAP_MONO, self.assets / "Root Clap.wav")
         self.lib.scan()
-        self.assertEqual(self.by_name("Root Clap.wav")["dir"], "")
+        self.assertEqual(self.by_name("Root Clap.wav")["dir"], "Assets")
 
 
 class DateAndFormatTests(SampleTestCase):
@@ -693,7 +695,7 @@ class SaveToFolderTests(SampleTestCase):
         resp = self.save(self.id_of(KICK), 0.1, 0.35)
         self.assertEqual(resp.status_code, 201, resp.get_json())
         row = resp.get_json()
-        self.assertEqual((row["name"], row["src_id"], row["dir"]), ("DHG_Kick_01_edit01.wav", None, Path(KICK).parent.as_posix()))
+        self.assertEqual((row["name"], row["src_id"], row["dir"]), ("DHG_Kick_01_edit01.wav", None, "Assets/" + Path(KICK).parent.as_posix()))
         written = self.assets / Path(KICK).parent / "DHG_Kick_01_edit01.wav"
         stream = probe_stream(written)
         self.assertEqual((stream["codec"], stream["rate"], stream["channels"]), ("pcm_s24le", 44100, 2))
@@ -966,13 +968,13 @@ class GuessScanTests(SampleTestCase):
         status = lib.status()
         self.assertEqual((status["guesses"], status["errors"]), ("not installed", 1))  # the broken fixture only
 
-    def test_the_worker_runs_with_the_index_and_the_assets_and_its_progress_shows(self):
+    def test_the_worker_runs_with_the_index_and_its_progress_shows(self):
         lib = self.library_with(self.fake_python("ok"))
         with unittest.mock.patch.object(lib, "_set_progress", wraps=lib._set_progress) as progress:
             lib.scan()
         argv = json.loads((self.root / "argv.json").read_text())
         self.assertEqual(argv, ["-m", "kitjutsu.ml.worker",
-                                "--db", str(self.data_dir / "index.sqlite"), "--assets", str(self.assets.resolve())])
+                                "--db", str(self.data_dir / "index.sqlite")])  # the index holds the source folders
         self.assertIn(unittest.mock.call(phase="guesses", done=3, total=5), progress.call_args_list)
         self.assertNotIn(unittest.mock.call(phase="guesses", done=1, total=2), progress.call_args_list)
         status = lib.status()
@@ -999,12 +1001,13 @@ class GuessScanTests(SampleTestCase):
 
 
 class StartupTests(SampleTestCase):
-    def test_missing_assets_root_reports_assets_ok_false_and_still_starts(self):
+    def test_a_missing_source_folder_is_not_ok_and_the_app_still_starts(self):
         app = self.build(assets=self.root / "Nowhere", start_scan=True)
         self.assertTrue(app.extensions["sample_library"].wait_idle(timeout=30))
         http = app.test_client()
         status = http.get("/api/status").get_json()
-        self.assertEqual((status["assets_ok"], status["samples"], status["indexing"]), (False, 0, False))
+        self.assertEqual((status["sources"], status["samples"], status["indexing"]),
+                         ([{"label": "Nowhere", "ok": False}], 0, False))
         self.assertEqual(http.get("/api/samples").get_json(), {"samples": []})
         self.assertEqual(http.get("/api/health").status_code, 200)
 

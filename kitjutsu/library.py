@@ -1,7 +1,9 @@
 """The sample library of Kitjutsu: scan, fields from names, energy, peaks, sqlite index.
 
-A sample row is either a FILE (it has `rel`, its path under the library folder) or
-a PART (a cut of a file: `src_id`, `start_s`, `end_s`, no `rel`).
+A sample row is either a FILE (it has `source_id` and `rel`, its path under that
+source folder) or a PART (a cut of a file: `src_id`, `start_s`, `end_s`, no `rel`).
+The source folders are the user's (settings.py); `sources` gives each path an id
+for good, so a folder removed then added again gets its rows and edits back.
 
 Rows are never deleted by a scan. A file that vanishes gets `present = 0` and
 is hidden, with its parts; when it comes back at the same path it gets the
@@ -31,12 +33,14 @@ from array import array
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 
+from . import settings
+
 log = logging.getLogger("kitjutsu")
 
 
 def resolve_tool(name: str) -> str:
-    """ffmpeg/ffprobe from PATH, else Homebrew's: a launchd PATH often lacks /opt/homebrew/bin."""
-    return shutil.which(name) or f"/opt/homebrew/bin/{name}"
+    """ffmpeg/ffprobe from PATH. Not found: the bare name, so the first run fails with a clear "not found"."""
+    return shutil.which(name) or name
 
 
 FFMPEG = resolve_tool("ffmpeg")
@@ -128,10 +132,19 @@ FORMATS = {
 DEFAULT_FORMAT = "digitakt2"
 PACK_NAME_RE = re.compile(r"[A-Za-z0-9 _-]{1,32}")
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS samples (
+MAX_SOURCES = settings.MAX_SOURCES
+MAX_PATH_CHARS = 1024
+MAX_FOLDER_CHOICES = 50
+MAX_SCAN_PASSES = 5  # a change of the source folders during a scan asks for one more pass
+
+# The columns a samples row had before the source folders, in the order of that table.
+OLD_SAMPLE_COLUMNS = ("id, rel, size, mtime_ns, present, name, pack, style, inst, kind, key, bpm, energy, energy_done,"
+                      " len, channels, rate, codec, bits, src_id, start_s, end_s, part_no")
+SAMPLES_TABLE = """
+CREATE TABLE IF NOT EXISTS {name} (
     id INTEGER PRIMARY KEY,
-    rel TEXT UNIQUE,
+    source_id INTEGER REFERENCES sources(id),
+    rel TEXT,
     size INTEGER,
     mtime_ns INTEGER,
     present INTEGER NOT NULL DEFAULT 1,
@@ -139,8 +152,13 @@ CREATE TABLE IF NOT EXISTS samples (
     pack TEXT, style TEXT, inst TEXT, kind TEXT, key TEXT, bpm INTEGER,
     energy INTEGER, energy_done INTEGER NOT NULL DEFAULT 0,
     len REAL, channels INTEGER, rate INTEGER, codec TEXT, bits INTEGER,
-    src_id INTEGER REFERENCES samples(id), start_s REAL, end_s REAL, part_no INTEGER
+    src_id INTEGER REFERENCES samples(id), start_s REAL, end_s REAL, part_no INTEGER,
+    UNIQUE (source_id, rel)
 );
+"""
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);
+""" + SAMPLES_TABLE.format(name="samples") + """
 CREATE TABLE IF NOT EXISTS edits (
     sample_id INTEGER PRIMARY KEY REFERENCES samples(id),
     inst TEXT, style TEXT, key TEXT, energy INTEGER,
@@ -180,6 +198,7 @@ MIGRATIONS = (
 VISIBLE_SQL = """
 SELECT s.id, s.rel, s.name, s.pack, s.kind, s.len, s.channels, s.rate, s.codec, s.mtime_ns,
        s.src_id, s.start_s, s.end_s, COALESCE(s.rel, src.rel) AS file_rel,
+       COALESCE(s.source_id, src.source_id) AS source_id, so.path AS root,
        COALESCE(s.mtime_ns, src.mtime_ns) AS file_mtime_ns, COALESCE(s.bits, src.bits) AS file_bits,
        COALESCE(e.inst, s.inst) AS named_inst, s.bpm AS named_bpm,
        COALESCE(e.inst, CASE WHEN s.inst = 'not known' AND se.inst IS NULL THEN g.inst END, s.inst) AS inst,
@@ -192,17 +211,18 @@ FROM samples s
 LEFT JOIN edits e ON e.sample_id = s.id
 LEFT JOIN samples src ON src.id = s.src_id
 LEFT JOIN edits se ON se.sample_id = s.src_id
+LEFT JOIN sources so ON so.id = COALESCE(s.source_id, src.source_id)
 LEFT JOIN guesses g ON g.sample_id = COALESCE(s.src_id, s.id) AND g.mtime_ns = COALESCE(s.mtime_ns, src.mtime_ns)
 WHERE s.present = 1 AND (s.src_id IS NULL OR src.present = 1) AND (:id IS NULL OR s.id = :id)
 ORDER BY s.id
 """
 
 UPSERT_FILE_SQL = """
-INSERT INTO samples (rel, size, mtime_ns, present, name, pack, style, inst, kind, key, bpm,
+INSERT INTO samples (source_id, rel, size, mtime_ns, present, name, pack, style, inst, kind, key, bpm,
                      len, channels, rate, codec, bits, energy, energy_done)
-VALUES (:rel, :size, :mtime_ns, 1, :name, :pack, :style, :inst, :kind, :key, :bpm,
+VALUES (:source_id, :rel, :size, :mtime_ns, 1, :name, :pack, :style, :inst, :kind, :key, :bpm,
         :len, :channels, :rate, :codec, :bits, NULL, 0)
-ON CONFLICT(rel) DO UPDATE SET
+ON CONFLICT(source_id, rel) DO UPDATE SET
     size = excluded.size, mtime_ns = excluded.mtime_ns, present = 1, name = excluded.name,
     pack = excluded.pack, style = excluded.style, inst = excluded.inst, kind = excluded.kind,
     key = excluded.key, bpm = excluded.bpm, len = excluded.len, channels = excluded.channels,
@@ -585,18 +605,69 @@ def clean_set(body) -> dict:
     return {"name": body["name"], "items": items, "format": format_id, "names": dict(names)}
 
 
-def folder_of(file_rel: str | None) -> str:
-    """The folder of a file under the library folder, "" at the root: relative, never absolute."""
-    parent = PurePosixPath(file_rel or "").parent.as_posix()
-    return "" if parent == "." else parent
+def folder_of(label: str, file_rel: str | None) -> str:
+    """The folder of a file as the page shows it: its source label, then the folders under it. Never absolute."""
+    parent = PurePosixPath(file_rel or "").parent
+    return (PurePosixPath(label) / parent).as_posix() if parent.parts else label
 
 
-def folder_label(path: Path, library_dir: Path) -> str:
-    """How the page names a folder: from the library's own name when inside it, else from ~ or the root."""
-    if path.is_relative_to(library_dir):
-        return (PurePosixPath(library_dir.name) / path.relative_to(library_dir).as_posix()).as_posix()
+def home_label(path: Path) -> str:
+    """A folder from ~ when it is under the home folder, else from the root."""
     home = Path.home()
     return f"~/{path.relative_to(home).as_posix()}" if path.is_relative_to(home) else path.as_posix()
+
+
+def folder_label(path: Path, labelled_sources: list) -> str:
+    """How the page names a folder: from the label of the source that holds it, else from ~ or the root."""
+    for label, root in labelled_sources:
+        if path.is_relative_to(root):
+            return (PurePosixPath(label) / path.relative_to(root).as_posix()).as_posix()
+    return home_label(path)
+
+
+def source_labels(paths: list) -> list:
+    """The label of each source folder: its own name, with a number when two have the same name."""
+    labels = []
+    for path in paths:
+        name, number = path.name or path.as_posix(), 1
+        label = name
+        while label in labels:  # ends: each pass takes a new number, and labels is finite
+            number += 1
+            label = f"{name} {number}"
+        labels.append(label)
+    return labels
+
+
+def clean_path_text(body, field: str = "path") -> Path:
+    """An absolute folder path that the page sends: text, one line, from / or ~."""
+    text = body.get(field) if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise ApiError(400, f"{field} must be the path of a folder")
+    if len(text) > MAX_PATH_CHARS or "\x00" in text:
+        raise ApiError(400, f"{field} is {MAX_PATH_CHARS} characters maximum, on one line")
+    path = Path(text.strip()).expanduser()
+    if not path.is_absolute():
+        raise ApiError(400, "Give the full path of the folder: it starts with / or ~")
+    return path.resolve()
+
+
+def folder_choices(text) -> list:
+    """The subfolders that complete the typed path (for Tab in the page): no dot-folders, MAX_FOLDER_CHOICES at most."""
+    if not isinstance(text, str) or len(text) > MAX_PATH_CHARS or "\x00" in text:
+        raise ApiError(400, f"path is {MAX_PATH_CHARS} characters maximum, on one line")
+    if text in ("", "~"):
+        return ["~/", "/"] if not text else ["~/"]
+    expanded = os.path.expanduser(text)
+    if not os.path.isabs(expanded):
+        return []
+    parent, prefix = (expanded, "") if text.endswith("/") else os.path.split(expanded)
+    try:
+        with os.scandir(parent) as entries:
+            names = sorted(entry.name for entry in entries if not entry.name.startswith(".") and entry.is_dir())
+    except OSError:  # no such folder, or no right to read it: nothing to complete
+        return []
+    base = text[: len(text) - len(prefix)]
+    return [f"{base}{name}/" for name in names if name.casefold().startswith(prefix.casefold())][:MAX_FOLDER_CHOICES]
 
 
 def date_of(mtime_ns: int | None) -> str | None:
@@ -604,14 +675,14 @@ def date_of(mtime_ns: int | None) -> str | None:
     return datetime.datetime.fromtimestamp(mtime_ns / 1e9).strftime("%Y-%m-%d") if mtime_ns else None
 
 
-def row_to_sample(row: sqlite3.Row) -> dict:
-    """A row as the API sends it: no absolute path, no internal column."""
+def row_to_sample(row: sqlite3.Row, labels: dict) -> dict:
+    """A row as the API sends it: no absolute path, no internal column. labels: source id -> label."""
     return {"id": row["id"], "name": row["name"], "pack": row["pack"], "style": row["style"],
             "inst": row["inst"], "inst_guess": bool(row["inst_guess"]), "kind": row["kind"], "key": row["key"],
             "key_guess": False,  # keys come from names (or the user) only; no audio key detection yet
             "bpm": row["bpm"], "bpm_guess": bool(row["bpm_guess"]), "energy": row["energy"], "len": row["len"], "channels": row["channels"],
             "rate": row["rate"], "tags": json.loads(row["tags"]), "rejected": bool(row["rejected"]),
-            "dir": folder_of(row["file_rel"]), "date": date_of(row["file_mtime_ns"]), "codec": row["codec"],
+            "dir": folder_of(labels.get(row["source_id"], "?"), row["file_rel"]), "date": date_of(row["file_mtime_ns"]), "codec": row["codec"],
             "bits": row["file_bits"], "src_id": row["src_id"], "start": row["start_s"], "end": row["end_s"]}
 
 
@@ -632,10 +703,12 @@ def free_trash_name(trash: Path, name: str) -> Path:
 
 
 class Library:
-    def __init__(self, assets: Path, export_root: Path, data_dir: Path, trash_dir: Path, guess_python: str | None = None):
-        self.assets = assets.expanduser().resolve()
-        self.export_root = export_root.expanduser().resolve()
+    def __init__(self, sources: list, export_root: Path | None, data_dir: Path, trash_dir: Path,
+                 guess_python: str | None = None):
+        self.sources = [source.expanduser().resolve() for source in sources]  # in the user's order
+        self.export_root = export_root.expanduser().resolve() if export_root else None
         self.trash_dir = trash_dir.expanduser()
+        self.data_dir = data_dir
         self.cache_dir = data_dir / "cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = data_dir / "index.sqlite"
@@ -643,7 +716,9 @@ class Library:
         self._write_lock = threading.Lock()   # part numbers and edits read-then-write
         self._status_lock = threading.Lock()
         self._scan_thread: threading.Thread | None = None
-        self._unreadable: dict = {}  # rel -> (size, mtime_ns) of a file ffprobe refused, for this process
+        self._rescan_wanted = False  # the sources changed during a scan: one more pass
+        self._settings_lock = threading.Lock()  # the source and export folders, and settings.json
+        self._unreadable: dict = {}  # path -> (size, mtime_ns) of a file ffprobe refused, for this process
         self._progress = {"indexing": False, "phase": "idle", "done": 0, "total": 0, "errors": 0}
         self.guess_python = guess_python  # the interpreter of the worker; None: no guesses from the sound
         self._guesses = "not run"  # then "ok", "failed" or "not installed", for status()
@@ -654,6 +729,55 @@ class Library:
             for table, column, statement in MIGRATIONS:
                 if column not in {info["name"] for info in conn.execute(f"PRAGMA table_info({table})")}:
                     conn.execute(statement)
+        self._migrate_to_sources()
+        with closing(self._connect()) as conn, conn:
+            for source in self.sources:
+                self._source_id(conn, source)
+
+    def _migrate_to_sources(self) -> None:
+        """An index of one library folder: its file rows go to the first source, with the same ids.
+        A copy of the index is kept first, as index.before-sources.sqlite: the edits cannot be made again."""
+        with closing(self._connect()) as conn:
+            if "source_id" in {info["name"] for info in conn.execute("PRAGMA table_info(samples)")}:
+                return
+            backup = self.db_path.with_name("index.before-sources.sqlite")
+            if not backup.exists():
+                with closing(sqlite3.connect(backup)) as copy:
+                    conn.backup(copy)
+            conn.isolation_level = None  # one explicit transaction around the table rebuild
+            conn.execute("BEGIN")
+            try:
+                source_id = self._source_id(conn, self.sources[0]) if self.sources else None
+                conn.execute(SAMPLES_TABLE.format(name="samples_new"))
+                conn.execute(f"INSERT INTO samples_new (source_id, {OLD_SAMPLE_COLUMNS})"
+                             f" SELECT CASE WHEN rel IS NULL THEN NULL ELSE ? END, {OLD_SAMPLE_COLUMNS} FROM samples",
+                             (source_id,))
+                conn.execute("DROP TABLE samples")
+                conn.execute("ALTER TABLE samples_new RENAME TO samples")
+                conn.execute("COMMIT")
+            except sqlite3.Error:
+                conn.execute("ROLLBACK")
+                raise
+        log.info("index moved to source folders; the copy before is index.before-sources.sqlite")
+
+    @staticmethod
+    def _source_id(conn: sqlite3.Connection, path: Path) -> int:
+        conn.execute("INSERT OR IGNORE INTO sources (path) VALUES (?)", (str(path),))
+        return conn.execute("SELECT id FROM sources WHERE path = ?", (str(path),)).fetchone()["id"]
+
+    def _active_sources(self) -> list:
+        """(id, path, label) of each source folder, in the user's order."""
+        with self._settings_lock:
+            paths = list(self.sources)
+        with closing(self._connect()) as conn, conn:
+            ids = [self._source_id(conn, path) for path in paths]
+        return list(zip(ids, paths, source_labels(paths)))
+
+    def _labels(self) -> dict:
+        return {source_id: label for source_id, _, label in self._active_sources()}
+
+    def _labelled(self) -> list:
+        return [(label, path) for _, path, label in self._active_sources()]
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
@@ -673,16 +797,72 @@ class Library:
             progress = {**self._progress, "guesses": self._guesses}
         with closing(self._connect()) as conn:
             visible = conn.execute(VISIBLE_SQL, {"id": None}).fetchall()
-        return {**progress, "samples": len(visible), "assets_ok": self.assets.is_dir(),
-                "library": self.assets.name, "export": folder_label(self.export_root, self.assets)}
+        return {**progress, "samples": len(visible),
+                "sources": [{"label": label, "ok": path.is_dir()} for _, path, label in self._active_sources()],
+                "export": self.export_label()}
+
+    def export_label(self) -> str | None:
+        return folder_label(self.export_root, self._labelled()) if self.export_root else None
+
+    # -- the source and export folders -----------------------------------------
+
+    def settings(self) -> dict:
+        return {"sources": [{"id": source_id, "label": label, "folder": home_label(path), "ok": path.is_dir()}
+                            for source_id, path, label in self._active_sources()],
+                "export": home_label(self.export_root) if self.export_root else None}
+
+    def _save_settings(self) -> None:
+        try:
+            settings.save(self.data_dir, self.sources, self.export_root)
+        except settings.SettingsError as error:
+            raise ApiError(500, str(error)) from error
+
+    def add_source(self, body) -> dict:
+        path = clean_path_text(body)
+        with self._settings_lock:
+            try:
+                settings.check_source(path, self.sources, self.export_root)
+            except settings.SettingsError as error:
+                raise ApiError(400, str(error)) from error
+            self.sources.append(path)
+            self._save_settings()
+        self.start_scan()
+        return self.settings()
+
+    def remove_source(self, source_id: int) -> dict:
+        """Its rows are hidden at once, as vanished files are; added again, the folder gets them back."""
+        by_id = {sid: path for sid, path, _ in self._active_sources()}
+        if source_id not in by_id:
+            raise ApiError(404, "No source folder with this id")
+        with self._settings_lock:
+            self.sources.remove(by_id[source_id])
+            self._save_settings()
+        with self._write_lock, closing(self._connect()) as conn, conn:
+            conn.execute("UPDATE samples SET present = 0 WHERE source_id = ?", (source_id,))
+        return self.settings()
+
+    def set_export(self, body) -> dict:
+        path = clean_path_text(body)
+        with self._settings_lock:
+            try:
+                settings.check_export(path, self.sources)
+            except settings.SettingsError as error:
+                raise ApiError(400, str(error)) from error
+            self.export_root = path
+            self._save_settings()
+        self.start_scan()  # an export folder inside a source leaves the list
+        return self.settings()
 
     # -- scanning ------------------------------------------------------------
 
     def start_scan(self) -> bool:
-        """Scan in a background thread. False when a scan already runs."""
+        """Scan in a background thread. False when a scan already runs: it then makes one more pass."""
         with self._status_lock:
             if self._scan_thread is not None and self._scan_thread.is_alive():
+                self._rescan_wanted = True
                 return False
+            # Running at once for the page: a status read before the thread starts already says so.
+            self._progress.update(indexing=True, phase="files", done=0, total=0)
             self._scan_thread = threading.Thread(target=self._scan_in_background, name="kitjutsu-scan",
                                                  daemon=True)
             self._scan_thread.start()
@@ -695,11 +875,17 @@ class Library:
         return thread is None or not thread.is_alive()
 
     def _scan_in_background(self) -> None:
-        try:
-            self.scan()
-        except (sqlite3.Error, OSError):
-            # The page shows the scan as stopped; the next rescan tries again.
-            log.exception("scan stopped")
+        for _ in range(MAX_SCAN_PASSES):
+            try:
+                self.scan()
+            except (sqlite3.Error, OSError):
+                # The page shows the scan as stopped; the next rescan tries again.
+                log.exception("scan stopped")
+            with self._status_lock:
+                if not self._rescan_wanted:
+                    return
+                self._rescan_wanted = False
+        log.warning("the source folders changed during %s scans in a row: rescan to see the last change", MAX_SCAN_PASSES)
 
     def scan(self) -> None:
         """Index the files, measure the energy of the new ones, then build the peak tables of the long ones."""
@@ -713,11 +899,11 @@ class Library:
             finally:
                 self._set_progress(indexing=False, phase="idle")
 
-    def _audio_paths(self) -> list:
-        """Audio files under the library folder, without the export folder and dot-files."""
-        excluded = str(self.export_root).casefold()  # APFS ignores case: digitakt/ is Digitakt/
+    def _audio_paths(self, root: Path) -> list:
+        """Audio files under a source folder, without the export folder and dot-files."""
+        excluded = str(self.export_root).casefold() if self.export_root else None  # APFS ignores case: digitakt/ is Digitakt/
         found = []
-        for folder, subfolders, files in os.walk(self.assets, followlinks=False):
+        for folder, subfolders, files in os.walk(root, followlinks=False):
             subfolders[:] = sorted(name for name in subfolders if not name.startswith(".")
                                    and str(Path(folder, name)).casefold() != excluded)
             found += [Path(folder, name) for name in sorted(files)
@@ -725,22 +911,22 @@ class Library:
         return found
 
     def _scan_files(self) -> None:
-        paths = self._audio_paths()
-        self._set_progress(total=len(paths))
+        found = [(source_id, root, path) for source_id, root, _ in self._active_sources() for path in self._audio_paths(root)]
+        self._set_progress(total=len(found))
         with closing(self._connect()) as conn:
-            known = {row["rel"]: (row["size"], row["mtime_ns"])
-                     for row in conn.execute("SELECT rel, size, mtime_ns FROM samples WHERE rel IS NOT NULL")}
+            known = {(row["source_id"], row["rel"]): (row["size"], row["mtime_ns"]) for row in
+                     conn.execute("SELECT source_id, rel, size, mtime_ns FROM samples WHERE rel IS NOT NULL")}
             seen = []
-            for done, path in enumerate(paths, start=1):
-                rel = path.relative_to(self.assets).as_posix()
-                if self._index_file(conn, path, rel, known.get(rel)):
-                    seen.append(rel)
+            for done, (source_id, root, path) in enumerate(found, start=1):
+                rel = path.relative_to(root).as_posix()
+                if self._index_file(conn, path, source_id, rel, known.get((source_id, rel))):
+                    seen.append((source_id, rel))
                 self._set_progress(done=done)
             with conn:
                 conn.execute("UPDATE samples SET present = 0 WHERE rel IS NOT NULL")
-                conn.executemany("UPDATE samples SET present = 1 WHERE rel = ?", [(rel,) for rel in seen])
+                conn.executemany("UPDATE samples SET present = 1 WHERE source_id = ? AND rel = ?", seen)
 
-    def _index_file(self, conn: sqlite3.Connection, path: Path, rel: str, known_stamp) -> bool:
+    def _index_file(self, conn: sqlite3.Connection, path: Path, source_id: int, rel: str, known_stamp) -> bool:
         """Probe a new or changed file into the index. False when the file cannot be read."""
         try:
             stat = path.stat()
@@ -751,7 +937,7 @@ class Library:
         stamp = (stat.st_size, stat.st_mtime_ns)
         if known_stamp == stamp:
             return True
-        if self._unreadable.get(rel) == stamp:  # it failed before and has not changed: do not probe again
+        if self._unreadable.get(path) == stamp:  # it failed before and has not changed: do not probe again
             self._count_error()
             return False
         try:
@@ -759,13 +945,15 @@ class Library:
         except MediaError as error:
             log.warning("skipped %s: %s", rel, error)
             self._count_error()
-            self._unreadable[rel] = stamp
+            self._unreadable[path] = stamp
             return False
-        self._unreadable.pop(rel, None)
-        fields = guess_fields(PurePosixPath(rel), probe["len"])
+        self._unreadable.pop(path, None)
+        # A file at the top of its source folder has no pack folder: the source folder is its pack.
+        named = PurePosixPath(rel) if "/" in rel else PurePosixPath(path.parent.name, rel)
+        fields = guess_fields(named, probe["len"])
         try:
             with conn:
-                conn.execute(UPSERT_FILE_SQL, {**fields, **probe, "rel": rel, "name": path.name,
+                conn.execute(UPSERT_FILE_SQL, {**fields, **probe, "source_id": source_id, "rel": rel, "name": path.name,
                                                "size": stat.st_size, "mtime_ns": stat.st_mtime_ns})
         except sqlite3.Error as error:  # a locked database skips this file, the next scan retries it
             log.warning("not indexed %s: %s", rel, type(error).__name__)
@@ -775,8 +963,9 @@ class Library:
 
     def _scan_energy(self) -> None:
         with closing(self._connect()) as conn:
-            pending = conn.execute("SELECT id, rel, size FROM samples WHERE rel IS NOT NULL AND present = 1"
-                                   " AND energy_done = 0 ORDER BY id").fetchall()
+            pending = conn.execute("SELECT s.id, s.rel, s.size, so.path AS root FROM samples s JOIN sources so"
+                                   " ON so.id = s.source_id WHERE s.rel IS NOT NULL AND s.present = 1"
+                                   " AND s.energy_done = 0 ORDER BY s.id").fetchall()
             self._set_progress(phase="energy", done=0, total=len(pending))
             for done, row in enumerate(pending, start=1):
                 energy = self._energy_of(row) if row["size"] < ENERGY_MAX_BYTES else None
@@ -823,7 +1012,7 @@ class Library:
 
     def _run_worker(self) -> bool:
         """The worker as a subprocess, stopped after GUESS_TIMEOUT_S. Its stdout feeds the progress, its stderr the log."""
-        command = [self.guess_python, "-m", WORKER_MODULE, "--db", str(self.db_path), "--assets", str(self.assets)]
+        command = [self.guess_python, "-m", WORKER_MODULE, "--db", str(self.db_path)]
         try:
             worker = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                       errors="replace")
@@ -865,12 +1054,12 @@ class Library:
         with stream:
             for number, line in enumerate(stream):  # read to the end so the worker never blocks on a full pipe
                 if number < WORKER_LOG_LINES and line.strip():
-                    log.warning("guess worker: %s", scrub_paths(line.rstrip(), [self.assets, self.db_path.parent]))
+                    log.warning("guess worker: %s", scrub_paths(line.rstrip(), [*self.sources, self.db_path.parent]))
 
     def _energy_of(self, row: sqlite3.Row) -> int | None:
         """The measured energy, or None (logged) when ffmpeg fails: it is not tried again until the file changes."""
         try:
-            return measure_energy(self.assets / row["rel"])
+            return measure_energy(Path(row["root"]) / row["rel"])
         except MediaError as error:
             log.warning("no energy for %s: %s", row["rel"], error)
             self._count_error()
@@ -879,8 +1068,9 @@ class Library:
     # -- reading -------------------------------------------------------------
 
     def samples(self) -> list:
+        labels = self._labels()
         with closing(self._connect()) as conn:
-            return [row_to_sample(row) for row in conn.execute(VISIBLE_SQL, {"id": None})]
+            return [row_to_sample(row, labels) for row in conn.execute(VISIBLE_SQL, {"id": None})]
 
     def _visible_row(self, conn: sqlite3.Connection, sample_id: int) -> sqlite3.Row:
         row = conn.execute(VISIBLE_SQL, {"id": sample_id}).fetchone()
@@ -890,12 +1080,20 @@ class Library:
 
     def sample(self, sample_id: int) -> dict:
         with closing(self._connect()) as conn:
-            return row_to_sample(self._visible_row(conn, sample_id))
+            return self._sample_of(self._visible_row(conn, sample_id))
+
+    def _sample_of(self, row: sqlite3.Row) -> dict:
+        return row_to_sample(row, self._labels())
+
+    @staticmethod
+    def _path_of(row: sqlite3.Row) -> Path:
+        """The file of a visible row (of its source, for a part): its source folder, then its rel."""
+        return Path(row["root"]) / row["file_rel"]
 
     def audio_file(self, sample_id: int) -> Path:
         """The file to play for a FILE sample: the original, or a cached 16-bit WAV copy."""
         row = self._file_row(sample_id)
-        src = self.assets / row["rel"]
+        src = self._path_of(row)
         if src.suffix.lower() == ".wav" and row["codec"] in RAW_WAV_CODECS:
             return src
         cached = self.cache_dir / f"{sample_id}-{row['mtime_ns']}.wav"
@@ -911,7 +1109,7 @@ class Library:
             row = self._visible_row(conn, sample_id)
         if row["src_id"] is not None:
             raise ApiError(400, "A part has no audio of its own: use its source")
-        if not (self.assets / row["rel"]).is_file():
+        if not self._path_of(row).is_file():
             raise ApiError(404, "The file of this sample is gone: rescan the library")
         return row
 
@@ -925,7 +1123,7 @@ class Library:
             for stale in self.cache_dir.glob(f"{sample_id}-*.peaks"):
                 stale.unlink(missing_ok=True)
             partial = cached.with_name(f".{uuid.uuid4().hex}.peaks")
-            partial.write_bytes(measure_peaks(self.assets / row["rel"], channels))
+            partial.write_bytes(measure_peaks(self._path_of(row), channels))
             os.replace(partial, cached)
         return cached, channels
 
@@ -935,7 +1133,7 @@ class Library:
         start, duration = clean_window(start_text, duration_text, row["len"])
         temp = self.cache_dir / f".window-{uuid.uuid4().hex}.wav"
         try:
-            wav_window(self.assets / row["rel"], start, duration, temp)
+            wav_window(self._path_of(row), start, duration, temp)
             return temp.read_bytes()
         finally:
             temp.unlink(missing_ok=True)
@@ -948,10 +1146,7 @@ class Library:
                 row = conn.execute(VISIBLE_SQL, {"id": sample_id}).fetchone()
                 if row is None:
                     raise ApiError(400, f"No sample with id {sample_id}")
-                src_rel = row["rel"]
-                if row["src_id"] is not None:
-                    src_rel = conn.execute("SELECT rel FROM samples WHERE id = ?", (row["src_id"],)).fetchone()["rel"]
-                items.append({"id": sample_id, "path": self.assets / src_rel, "start": row["start_s"], "end": row["end_s"],
+                items.append({"id": sample_id, "path": self._path_of(row), "start": row["start_s"], "end": row["end_s"],
                               "len": row["len"], "inst": row["inst"], "name": row["name"], "pack": row["pack"]})
         return items
 
@@ -962,7 +1157,7 @@ class Library:
         with self._write_lock, closing(self._connect()) as conn:
             self._visible_row(conn, sample_id)
             self._save_edit(conn, sample_id, edit)
-            return row_to_sample(self._visible_row(conn, sample_id))
+            return self._sample_of(self._visible_row(conn, sample_id))
 
     @staticmethod
     def _save_edit(conn: sqlite3.Connection, sample_id: int, edit: dict) -> None:
@@ -998,26 +1193,26 @@ class Library:
                      src["kind"], src["key"], src["named_bpm"], src["energy"], end - start, src["channels"],
                      src["rate"], src["codec"], src_id, start, end, part_no)).lastrowid
             self._save_edit(conn, part_id, {"tags": json.loads(src["tags"])})
-            return row_to_sample(self._visible_row(conn, part_id))
+            return self._sample_of(self._visible_row(conn, part_id))
 
     def _save_cut_file(self, conn: sqlite3.Connection, src: sqlite3.Row, start: float, end: float) -> dict:
         """Writes [start, end) of src as a new WAV in its folder, indexes it, and gives it the source's edits."""
-        src_path = self.assets / src["rel"]
-        folder = src_path.parent.resolve()
-        if not folder.is_relative_to(self.assets) or folder.is_relative_to(self.export_root):
-            raise ApiError(400, "This source is not in the library folder")
+        src_path = self._path_of(src)
+        folder, root = src_path.parent.resolve(), Path(src["root"])
+        if not folder.is_relative_to(root) or (self.export_root and folder.is_relative_to(self.export_root)):
+            raise ApiError(400, "This file is not in its source folder")
         temp = folder / f".cut-{uuid.uuid4().hex}.wav"
         write_cut(src_path, start, end, src["codec"], temp)
         dest = place_without_overwrite(temp, Path(src["name"]).stem)
-        rel = dest.relative_to(self.assets).as_posix()
-        if not self._index_file(conn, dest, rel, None):
+        rel = dest.relative_to(root).as_posix()
+        if not self._index_file(conn, dest, src["source_id"], rel, None):
             raise ApiError(500, f"{dest.name} was written but could not be indexed: rescan the library")
-        new_id = conn.execute("SELECT id FROM samples WHERE rel = ?", (rel,)).fetchone()["id"]
+        new_id = conn.execute("SELECT id FROM samples WHERE source_id = ? AND rel = ?", (src["source_id"], rel)).fetchone()["id"]
         # A not-known source gives no instrument: the new file gets its own guess from the sound, never the source's.
         inst = None if src["named_inst"] == NOT_KNOWN else src["named_inst"]
         self._save_edit(conn, new_id, {"inst": inst, "style": src["style"], "key": src["key"],
                                        "tags": json.loads(src["tags"])})
-        return row_to_sample(self._visible_row(conn, new_id))
+        return self._sample_of(self._visible_row(conn, new_id))
 
     def delete_part(self, part_id: int) -> None:
         with self._write_lock, closing(self._connect()) as conn:
@@ -1035,8 +1230,8 @@ class Library:
             self.delete_part(sample_id)
             return {"deleted": sample_id, "trashed": None}
         with self._write_lock, closing(self._connect()) as conn:
-            src = (self.assets / row["rel"]).resolve()
-            if not src.is_relative_to(self.assets) or not src.is_file():
+            src = self._path_of(row).resolve()
+            if not src.is_relative_to(Path(row["root"])) or not src.is_file():
                 raise ApiError(404, "The file of this sample is gone: rescan the library")
             if not self.trash_dir.is_dir():
                 raise ApiError(500, "The Trash folder is not found: the file stays where it is")

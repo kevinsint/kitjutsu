@@ -81,6 +81,7 @@ class DbTestCase(unittest.TestCase):
         self.db_path = self.root / "index.sqlite"
         with sqlite3.connect(self.db_path) as conn:
             conn.executescript(library.SCHEMA)
+            conn.execute("INSERT INTO sources (id, path) VALUES (1, ?)", (str(self.assets),))
         self.conn = worker.connect(self.db_path)
         self.addCleanup(self.conn.close)
         self.lines = []
@@ -88,7 +89,7 @@ class DbTestCase(unittest.TestCase):
     def add(self, name, inst="not known", kind="one-shot", bpm=None, size=1000, present=1, mtime=MTIME) -> int:
         with self.conn:
             return self.conn.execute(
-                "INSERT INTO samples (rel, size, mtime_ns, present, name, inst, kind, bpm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO samples (source_id, rel, size, mtime_ns, present, name, inst, kind, bpm) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (f"Pack/{name}.wav", size, mtime, present, f"{name}.wav", inst, kind, bpm)).lastrowid
 
     def add_part(self, src_id) -> int:
@@ -208,7 +209,7 @@ class VectorTests(DbTestCase):
             seen.extend(paths)
             return [np.full(DIM, 3.0, dtype=np.float32) if path.stem == "Good" else None for path in paths]
 
-        worker.embed_pending(self.conn, self.assets, fake_embed, self.emit)
+        worker.embed_pending(self.conn, fake_embed, self.emit)
         self.assertEqual(seen, [self.assets / "Pack/Good.wav", self.assets / "Pack/Bad.wav"])
         stored = np.frombuffer(self.conn.execute("SELECT vec FROM vectors WHERE sample_id = ?", (good,)).fetchone()[0],
                                dtype=np.float32)
@@ -230,7 +231,7 @@ class BpmTests(DbTestCase):
         return self.answer
 
     def measure(self):
-        worker.measure_bpm_pending(self.conn, self.assets, self.fake_bpm, self.emit)
+        worker.measure_bpm_pending(self.conn, self.fake_bpm, self.emit)
 
     def test_a_confident_tempo_is_a_guess(self):
         loop = self.add("Groove Loop", kind="loop")
@@ -267,7 +268,7 @@ class BpmTests(DbTestCase):
             raise worker.WorkerError(f"ffmpeg could not read {path.name}")
 
         with self.assertLogs("kitjutsu.worker", "WARNING"):
-            worker.measure_bpm_pending(self.conn, self.assets, failing, self.emit)
+            worker.measure_bpm_pending(self.conn, failing, self.emit)
         self.assertEqual((self.guess_row(loop)["bpm"], self.guess_row(loop)["bpm_done"]), (None, 1))
 
     def test_the_bpm_keeps_the_instrument_guess_of_the_same_file_time(self):
@@ -283,7 +284,7 @@ class RunTests(DbTestCase):
     def test_run_goes_through_the_three_steps_in_order(self):
         self.vector(self.add("Kick", inst="kick"), unit(1))
         target = self.add("Groove Loop", kind="loop")
-        worker.run(self.db_path, self.assets, embed_fn=lambda paths: [unit(1) for _ in paths],
+        worker.run(self.db_path, embed_fn=lambda paths: [unit(1) for _ in paths],
                    bpm_fn=lambda path: (100.0, 4.0), emit=self.emit)
         self.assertEqual([line["phase"] for line in self.lines if line["done"] == line["total"]][-3:],
                          ["vectors", "bpm", "instrument"])
@@ -295,6 +296,17 @@ class RunTests(DbTestCase):
         done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True,
                               cwd=REPO_ROOT)
         self.assertEqual(json.loads(done.stdout), {"phase": "bpm", "done": 2, "total": 9})
+
+    def test_each_file_is_read_from_its_own_source_folder(self):
+        with self.conn:
+            self.conn.execute("INSERT INTO sources (id, path) VALUES (2, ?)", (str(self.root / "Other"),))
+        self.add("Kick")
+        with self.conn:
+            self.conn.execute("INSERT INTO samples (source_id, rel, size, mtime_ns, name, inst, kind)"
+                              " VALUES (2, 'Pack/Kick.wav', 1000, ?, 'Kick.wav', 'not known', 'one-shot')", (MTIME,))
+        seen = []
+        worker.embed_pending(self.conn, lambda paths: seen.extend(paths) or [unit(1) for _ in paths], self.emit)
+        self.assertEqual(seen, [self.assets / "Pack/Kick.wav", self.root / "Other/Pack/Kick.wav"])
 
     def test_a_decode_error_holds_no_absolute_path(self):
         broken = self.root / "Pack" / "broken.wav"

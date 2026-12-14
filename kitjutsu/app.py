@@ -101,6 +101,26 @@ def register_routes(app: Flask, sample_library: library.Library) -> None:
         response.headers["X-Peaks-Channels"] = str(channels)
         return response
 
+    @app.get("/api/settings")
+    def get_settings():
+        return jsonify(sample_library.settings())
+
+    @app.post("/api/sources")
+    def add_source():
+        return jsonify(sample_library.add_source(json_body())), 201
+
+    @app.delete("/api/sources/<int:source_id>")
+    def remove_source(source_id: int):
+        return jsonify(sample_library.remove_source(source_id))
+
+    @app.put("/api/export")
+    def set_export():
+        return jsonify(sample_library.set_export(json_body()))
+
+    @app.get("/api/folders")
+    def folder_choices():
+        return jsonify({"folders": library.folder_choices(request.args.get("path", ""))})
+
     @app.get("/api/formats")
     def formats():
         return jsonify({"formats": [{"id": format_id, **spec} for format_id, spec in library.FORMATS.items()]})
@@ -118,16 +138,18 @@ def register_routes(app: Flask, sample_library: library.Library) -> None:
         return jsonify(export.export_pack(sample_library, json_body()))
 
 
-def make_app(library_dir: Path, export_dir: Path, data_dir: Path, trash_dir: Path, *,
+def make_app(sources: list, export_dir: Path | None, data_dir: Path, trash_dir: Path, *,
              guess_python: str | None = None, port: int = DEFAULT_PORT, start_scan: bool = True) -> Flask:
     """The app, its index and (unless start_scan is False) the first scan.
+
+    sources are the folders of samples; export_dir None: the page asks for one before an export.
 
     guess_python is the interpreter that runs the sound-guess worker; None: no guesses.
     port is the one the server listens on: the origin guard lets the page's own writes through.
     """
     app = create_app(__name__, port=port, static_folder=str(STATIC_DIR))
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
-    sample_library = library.Library(library_dir, export_dir, data_dir, trash_dir, guess_python)
+    sample_library = library.Library(sources, export_dir, data_dir, trash_dir, guess_python)
     app.extensions["sample_library"] = sample_library
     register_routes(app, sample_library)
     if start_scan:

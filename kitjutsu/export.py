@@ -17,7 +17,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
-from .library import FFMPEG, FORMATS, ApiError, Library, clean_set, folder_label, scrub_paths
+from .library import FFMPEG, FORMATS, ApiError, Library, clean_set, scrub_paths
 
 log = logging.getLogger("kitjutsu")
 
@@ -121,6 +121,9 @@ def write_pack(items: list, names: list, export_root: Path, name: str, channels:
 
 
 def export_pack(library: Library, body) -> dict:
+    export_root = library.export_root
+    if export_root is None:
+        raise ApiError(400, "Choose the export folder first: press . for the settings")
     request = clean_request(body)
     name, pack_format = request["name"], FORMATS[request["format"]]
     items = library.export_items(request["items"])
@@ -128,11 +131,10 @@ def export_pack(library: Library, body) -> dict:
         raise ApiError(413, f"The kit would pass the {pack_format['max_bytes'] // 1_000_000} MB of the "
                             f"{pack_format['label']}: remove some samples")
     names = file_names(items, request["names"])
-    export_root = library.export_root
     with _export_lock:
         if (export_root / name).exists():
             raise ApiError(409, f"A folder with this name already exists: {name}")
         write_pack(items, names, export_root, name, pack_format["channels"])
     folder = export_root / name
-    return {"folder": f"{folder_label(export_root, library.assets)}/{name}", "files": names,
+    return {"folder": f"{library.export_label()}/{name}", "files": names,
             "bytes": sum((folder / file_name).stat().st_size for file_name in names)}

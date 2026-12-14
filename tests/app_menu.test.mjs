@@ -37,17 +37,20 @@ const SAMPLES = [
 ];
 const FIELDS_GET = { ...FIELDS, i: { name: 'Instrument', get: (s) => s.inst }, d: { name: 'Folder', get: (s) => s.dir } };
 const MENU_FNS = ['sortOptions', 'sortText', 'menuKey', 'menuPickKey', 'openMenuPick', 'menuOptions', 'completeOrder', 'completion', 'menuTarget',
-  'completeMenuPick', 'applyMenuPick', 'nameWords', 'menuLabel', 'filterValueText', 'pickerOptions', 'stem'];
-function menu(name, filters = []) { // the real menu functions over stubs; calls: what they asked the rest of the page to do
-  const calls = [], state = { menu: name, menuSel: 0, menuPick: null, filters, status: '' };
+  'completeMenuPick', 'applyMenuPick', 'nameWords', 'menuLabel', 'filterValueText', 'pickerOptions', 'stem', 'menuItems', 'sourceOf',
+  'folderOptions', 'loadFolderChoices'];
+function menu(name, filters = [], sources = [], folders = {}) { // the real menu functions over stubs; calls: what they asked the rest of the page to do
+  const calls = [], state = { menu: name, menuSel: 0, menuPick: null, filters, status: '', sources };
   const record = (what) => (...args) => calls.push([what, ...args]);
   const scope = { state, FIELDS: FIELDS_GET, FORMATS: [{ id: 'dt2', label: 'Digitakt II' }, { id: 'dt1', label: 'Digitakt' }],
     visible: () => SAMPLES, render: () => undefined, count: String, formatText: () => 'Digitakt II, stereo',
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), currentSample: () => null, playSample: () => undefined,
     togglePlay: record('play'), setFormat: record('format'), removeLastFilter: record('unfilter'), openFolders: record('folders'),
-    applyFilter: record('filter'), sortBy: record('sort'),
+    applyFilter: record('filter'), sortBy: record('sort'), addSource: record('add'), setExport: record('export'),
+    removeSource: (src) => calls.push(['remove', src.id]), fail: record('fail'), MAX_PATH_CHARS: 1024,
+    api: (method, path) => { calls.push(['api', method, path]); return Promise.resolve({ folders: folders[decodeURIComponent(path.split('=')[1])] || [] }); },
     SORTS: { 1: { name: 'name', words: ['A to Z', 'Z to A'] }, 6: { name: 'date', words: ['old to new', 'new to old'] } } };
-  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), lineSource('var MENU_CLOSE'), ...MENU_FNS.map(fn)];
+  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), lineSource('var FOLDER_PICKS'), lineSource('var MENU_CLOSE'), ...MENU_FNS.map(fn)];
   return { ...lift(parts, MENU_FNS, scope), calls, state };
 }
 const type = (m, text) => [...text].forEach((ch) => m.menuKey(key(ch)));
@@ -211,9 +214,10 @@ test('in the library, a plain letter no longer filters; Shift and the letter sti
 });
 
 test('the filters menu shows each key with the value on now', () => {
-  const state = { menu: 'filters', filters: [{ field: 'i', value: 'kick' }, { field: 'd', value: 'Drums' }] };
-  const scope = { state, FIELDS, formatText: () => 'Digitakt, mono' };
-  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), fn('fit'), fn('filterValueText'), fn('menuLabel'), fn('menuValue'), fn('sortText'), fn('menuLines')];
+  const state = { menu: 'filters', filters: [{ field: 'i', value: 'kick' }, { field: 'd', value: 'Drums' }], sources: [] };
+  const scope = { state, FIELDS, formatText: () => 'Digitakt, mono', folderName: (p) => p || 'all folders' };
+  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), fn('fit'), fn('filterValueText'), fn('menuLabel'), fn('menuValue'), fn('sortText'),
+    fn('menuItems'), fn('sourceOf'), fn('menuLines')];
   const { menuLines } = lift(parts, ['menuLines'], scope);
   const lines = menuLines();
   assert.match(lines.find((l) => l.startsWith('[I]')), /instrument +kick$/);
@@ -279,4 +283,87 @@ test('the columns have no number any more, only the arrow of the sort', () => {
   assert.equal(sortHead(1, 'NAME'), '▼ NAME');
   assert.doesNotMatch(fn('libKey'), /0-6/);
   assert.doesNotMatch(lineSource('  lib:'), /\[1-6\]/);
+});
+
+const SOURCES = [{ id: 1, label: 'Assets', folder: '/data/Assets', ok: true }, { id: 4, label: 'Field', folder: '/media/Field', ok: false }];
+
+test('the settings list the source folders after their own items, and say a folder that is not found', () => {
+  const state = { menu: 'settings', filters: [], sources: SOURCES, exportPath: null };
+  const scope = { state, FIELDS, formatText: () => 'Digitakt, mono', folderName: (p) => p || 'all folders' };
+  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), fn('fit'), fn('filterValueText'), fn('menuLabel'), fn('menuValue'), fn('sortText'),
+    fn('menuItems'), fn('sourceOf'), fn('menuLines')];
+  const lines = lift(parts, ['menuLines'], scope).menuLines();
+  assert.match(lines[0], /^\[F\] export format +Digitakt, mono$/);
+  assert.match(lines[1], /^\[X\] export folder +none: choose one before an export$/);
+  assert.match(lines[2], /^\[A\] add a folder +$/);
+  assert.match(lines[3], /^ {4}Assets +\/data\/Assets$/);
+  assert.match(lines[4], /^ {4}Field +\/media\/Field +\(not found\)$/);
+  assert.match(lines[lines.length - 1], /\[Backspace\] remove the chosen source folder/);
+});
+
+test('Backspace on a source folder removes it; on another item it does nothing', () => {
+  const m = menu('settings', [], SOURCES);
+  m.menuKey(key('Backspace'));
+  assert.deepEqual(m.calls, []);
+  m.menuKey(key('ArrowDown')); m.menuKey(key('ArrowDown')); m.menuKey(key('ArrowDown')); m.menuKey(key('ArrowDown'));
+  m.menuKey(key('Backspace'));
+  assert.deepEqual(m.calls, [['remove', 4]]);
+});
+
+test('A opens a path: the server completes it, Tab takes the folder, Enter adds the typed path', async () => {
+  const m = menu('settings', [], [], { '': ['~/', '/'], '~/': ['~/Music/', '~/Movies/'], '~/Mu': ['~/Music/'], '~/Music/': ['~/Music/Packs/'] });
+  m.menuKey(key('a'));
+  assert.deepEqual(m.state.menuPick.q, ''); // the page writes no folder of its own: the server offers home and the root
+  await Promise.resolve();
+  assert.deepEqual(m.menuOptions(m.state.menuPick).map((o) => o.value), ['~/', '/']);
+  m.menuKey(key('Tab'));
+  assert.equal(m.state.menuPick.q, '~/');
+  await Promise.resolve();
+  type(m, 'Mu');
+  await Promise.resolve();
+  m.menuKey(key('Tab'));
+  assert.equal(m.state.menuPick.q, '~/Music/');
+  await Promise.resolve();
+  assert.deepEqual(m.menuOptions(m.state.menuPick).map((o) => o.value), ['~/Music/', '~/Music/Packs/']);
+  m.menuKey(key('Enter'));
+  assert.deepEqual(m.calls.filter((c) => c[0] === 'add').map((c) => c.slice(0, 2)), [['add', '~/Music/']]);
+  assert.equal(m.state.menuPick.q, '~/Music/'); // the field stays until the server takes the path: a refused one can be corrected
+});
+
+test('a held Backspace removes one source folder, not each one after it', () => {
+  const m = menu('settings', [], SOURCES);
+  m.state.menuSel = 3;
+  m.menuKey(key('Backspace'));
+  m.menuKey(key('Backspace', { repeat: true }));
+  assert.deepEqual(m.calls, [['remove', 1]]);
+});
+
+test('Enter on an empty path says to type one', async () => {
+  const m = menu('settings');
+  m.menuKey(key('a'));
+  await Promise.resolve();
+  m.menuKey(key('Enter'));
+  assert.equal(m.state.status, 'Type a path first.');
+});
+
+test('a path can be longer than a filter word, and an answer for older text is dropped', async () => {
+  const m = menu('settings', [], [], { '~/a': ['~/abc/'] });
+  m.menuKey(key('a'));
+  type(m, '~/' + 'x'.repeat(60));
+  assert.equal(m.state.menuPick.q.length, 62);
+  const pick = m.state.menuPick;
+  pick.q = '~/a';
+  const later = m.loadFolderChoices(pick);
+  pick.q = '~/ab';
+  await later;
+  assert.equal(pick.choices, undefined);
+});
+
+test('X sets the export folder from the one now', () => {
+  const m = menu('settings');
+  m.state.exportPath = '/data/Kits';
+  m.menuKey(key('x'));
+  assert.equal(m.state.menuPick.q, '/data/Kits/');
+  m.menuKey(key('Enter'));
+  assert.deepEqual(m.calls.filter((c) => c[0] === 'export').map((c) => c.slice(0, 2)), [['export', '/data/Kits/']]);
 });

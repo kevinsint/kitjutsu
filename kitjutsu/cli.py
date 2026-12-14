@@ -1,27 +1,25 @@
 """The kitjutsu command: picks the folders, starts the server and opens the page.
 
-    kitjutsu [LIBRARY] [--export DIR] [--data DIR] [--port 8867] [--host 127.0.0.1] [--no-browser]
+    kitjutsu [FOLDER ...] [--export DIR] [--data DIR] [--port 8867] [--host 127.0.0.1] [--no-browser]
 
-The library and export folders are saved in <data>/settings.json, so the next
-start needs no argument. The data folder also holds the index and the cache.
+The source folders and the export folder are saved in <data>/settings.json, so the
+next start needs no argument; the page's settings menu (.) adds and removes them too.
+The data folder also holds the index and the cache.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, settings
 from .app import DEFAULT_PORT, make_app
 from .server import serve
 
-EXPORT_FOLDER_NAME = "Kitjutsu Packs"
-SETTINGS_NAME = "settings.json"
-USAGE_HINT = "Give the folder of your samples: kitjutsu ~/Music/Samples"
+NO_SOURCE_HINT = "no source folder yet: press . in the page to add the folders of your samples"
 # The sound guesses need all four in the running interpreter: pip install 'kitjutsu[ml]'.
 ML_MODULES = ("numpy", "torch", "transformers", "essentia")
 EXIT_USAGE = 2
@@ -68,14 +66,6 @@ def folder(text: str) -> Path:
     return Path(text).expanduser().resolve()
 
 
-def require_dir(path: Path, what: str) -> Path:
-    if not path.exists():
-        raise UsageError(f"The {what} is not found: {path}")
-    if not path.is_dir():
-        raise UsageError(f"The {what} is not a folder: {path}")
-    return path
-
-
 def refuse_non_dir(path: Path, what: str) -> Path:
     """A folder that may not exist yet; when something is there, it must be a folder."""
     if path.exists() and not path.is_dir():
@@ -83,46 +73,23 @@ def refuse_non_dir(path: Path, what: str) -> Path:
     return path
 
 
-def load_settings(data_dir: Path) -> dict:
-    path = data_dir / SETTINGS_NAME
+def choose_folders(folder_args: list, export_arg: str | None, data_dir: Path) -> tuple:
+    """(sources, export): the saved ones, with the given folders added and the given export folder; then saved."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return {}
-    except OSError as error:
-        raise UsageError(f"{path} cannot be read ({type(error).__name__})") from error
-    try:
-        settings = json.loads(text)
-    except ValueError as error:
-        raise UsageError(f"{path} is not valid JSON: correct it or delete it") from error
-    if not isinstance(settings, dict) or not all(isinstance(settings.get(key, ""), str) for key in ("library", "export")):
-        raise UsageError(f"{path} must be an object with the text fields library and export: correct it or delete it")
-    return settings
-
-
-def save_settings(data_dir: Path, library: Path, export: Path) -> None:
-    path = data_dir / SETTINGS_NAME
-    try:
-        path.write_text(json.dumps({"library": str(library), "export": str(export)}, indent=2) + "\n", encoding="utf-8")
-    except OSError as error:
-        raise UsageError(f"{path} cannot be written ({type(error).__name__})") from error
-
-
-def choose_folders(library_arg: str | None, export_arg: str | None, data_dir: Path) -> tuple:
-    """(library, export): the given ones, else the saved ones; checked, then saved for the next start."""
-    saved = load_settings(data_dir)
-    if library_arg is None and not saved.get("library"):
-        raise UsageError(USAGE_HINT)
-    library = require_dir(folder(library_arg or saved["library"]), "library folder")
-    if export_arg is not None:
-        export = folder(export_arg)
-    elif library_arg is None and saved.get("export"):
-        export = folder(saved["export"])
-    else:  # a library given on the command line gets its own default, never the export of another library
-        export = library / EXPORT_FOLDER_NAME
-    refuse_non_dir(export, "export folder")
-    save_settings(data_dir, library, export)
-    return library, export
+        saved = settings.load(data_dir)
+        sources = [folder(text) for text in saved["sources"]]  # a saved folder that is gone stays: a drive may be out
+        export = folder(export_arg) if export_arg is not None else folder(saved["export"]) if saved["export"] else None
+        if export is not None:
+            settings.check_export(export, sources)
+        for text in folder_args:
+            path = folder(text)
+            if path not in sources:
+                settings.check_source(path, sources, export)
+                sources.append(path)
+        settings.save(data_dir, sources, export)
+    except settings.SettingsError as error:
+        raise UsageError(str(error)) from error
+    return sources, export
 
 
 def prepare_data_dir(data_dir: Path) -> Path:
@@ -147,8 +114,9 @@ def prepare_trash(trash_dir: Path) -> Path:
 def parse_args(argv) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="kitjutsu", description="Listen to a sample library from the keyboard "
                                      "and build kits for the Elektron Digitakt and Digitakt II.")
-    parser.add_argument("library", nargs="?", help="the folder of your samples (saved for the next start)")
-    parser.add_argument("--export", help=f"where kits are written (default: <library>/{EXPORT_FOLDER_NAME})")
+    parser.add_argument("folders", nargs="*", metavar="FOLDER",
+                        help="a folder of your samples, added to the saved ones")
+    parser.add_argument("--export", help="where kits are written (saved; the page can set it too)")
     parser.add_argument("--data", help="where the index, the cache and the settings live")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--host", default="127.0.0.1")
@@ -162,10 +130,12 @@ def main(argv=None) -> int:
     default_data, trash_dir = platform_dirs()
     try:
         data_dir = prepare_data_dir(folder(args.data) if args.data else default_data)
-        library, export = choose_folders(args.library, args.export, data_dir)
+        sources, export = choose_folders(args.folders, args.export, data_dir)
         prepare_trash(trash_dir)
     except UsageError as error:
         print(f"kitjutsu: {error}", file=sys.stderr)
         return EXIT_USAGE
-    app = make_app(library, export, data_dir, trash_dir, guess_python=guess_python(), port=args.port)
+    if not sources:
+        print(f"kitjutsu: {NO_SOURCE_HINT}", file=sys.stderr)
+    app = make_app(sources, export, data_dir, trash_dir, guess_python=guess_python(), port=args.port)
     return serve(app, host=args.host, port=args.port, open_browser=not args.no_browser)

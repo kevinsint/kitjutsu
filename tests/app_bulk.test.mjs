@@ -38,14 +38,14 @@ const FIELDS = {
   e: { name: 'Energy', get: (s) => s.energy, setValues: ['1', '2', '3', '4', '5'], patch: (v) => ({ energy: Number(v) }) },
   l: { name: 'Length', get: () => '' }, t: { name: 'Tags', multi: true, get: (s) => s.tags }, d: { name: 'Folder', get: (s) => s.dir },
 };
-const NAMES = ['toggleChosen', 'chosenSamples', 'menuKey', 'menuPickKey', 'openMenuPick', 'menuOptions', 'completeOrder', 'completion',
+const NAMES = ['toggleChosen', 'chosenSamples', 'menuItems', 'sourceOf', 'folderOptions', 'menuKey', 'menuPickKey', 'openMenuPick', 'menuOptions', 'completeOrder', 'completion',
   'menuTarget', 'completeMenuPick', 'applyMenuPick', 'menuLabel', 'menuValue', 'menuLines', 'bulkValue', 'bulkPatch', 'bulkWords',
   'applyBulk', 'clearChosen', 'tagCounts', 'bulkOptions', 'menuVerb', 'pickerOptions', 'plural', 'fit', 'filterValueText', 'nameWords', 'stem'];
 
 function page(rows, chosen = []) { // the selection and the EDIT menu over stubs; patches: what went to the server
   const patches = [], samples = rows.map((r) => ({ inst: 'not known', style: 'not known', key: '', energy: 3, tags: [], ...r }));
   const sampleMap = new Map(samples.map((s) => [s.id, s]));
-  const state = { side: 'lib', sel: 0, menu: null, menuSel: 0, menuPick: null, chosen: [...chosen], filters: [], status: '' };
+  const state = { side: 'lib', sel: 0, menu: null, menuSel: 0, menuPick: null, chosen: [...chosen], filters: [], status: '', sources: [] };
   const scope = {
     state, samples, FIELDS, FORMATS: [], byId: (id) => sampleMap.get(id), visible: () => samples, currentSample: () => samples[state.sel],
     render: () => undefined, moveLib: (d) => { state.sel += d; }, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
@@ -54,7 +54,7 @@ function page(rows, chosen = []) { // the selection and the EDIT menu over stubs
     toSample: (row) => row,
     api: (method, path, body) => { patches.push([Number(path.split('/').pop()), body]); return Promise.resolve(body); },
   };
-  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), lineSource('var MENU_CLOSE'), lineSource('var NEW_VALUE_RE'), ...NAMES.map(fn)];
+  const parts = [lineSource('var FILTER_KEYS'), lineSource('var MENU_ITEMS'), lineSource('var FOLDER_PICKS'), lineSource('var MENU_CLOSE'), lineSource('var NEW_VALUE_RE'), ...NAMES.map(fn)];
   return { ...lift(parts, NAMES, scope), state, patches, samples };
 }
 const type = (p, text) => [...text].forEach((ch) => p.menuKey(key(ch)));

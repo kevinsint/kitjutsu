@@ -49,46 +49,44 @@ class CliTestCase(unittest.TestCase):
 
 
 class FolderTests(CliTestCase):
-    def test_a_library_is_saved_with_its_default_export_folder(self):
+    def test_folders_given_are_saved_as_sources_and_no_export_folder_is_made_up(self):
         code, _ = self.run_cli(str(self.samples))
         self.assertEqual(code, 0)
-        self.assertEqual(self.settings(), {"library": str(self.samples),
-                                           "export": str(self.samples / "Kitjutsu Packs")})
-        self.assertEqual((self.library().assets, self.library().export_root),
-                         (self.samples, self.samples / "Kitjutsu Packs"))
+        self.assertEqual(self.settings(), {"sources": [str(self.samples)], "export": None})
+        self.assertEqual((self.library().sources, self.library().export_root), ([self.samples], None))
 
-    def test_the_saved_folders_are_used_when_no_library_is_given(self):
+    def test_the_saved_folders_are_used_when_none_is_given(self):
         export = self.root / "Packs"
         self.run_cli(str(self.samples), "--export", str(export))
         code, _ = self.run_cli()
         self.assertEqual(code, 0)
-        self.assertEqual((self.library().assets, self.library().export_root), (self.samples, export))
+        self.assertEqual((self.library().sources, self.library().export_root), ([self.samples], export))
 
-    def test_a_new_library_without_export_gets_its_own_default(self):
-        self.run_cli(str(self.samples), "--export", str(self.root / "Packs"))
+    def test_a_new_folder_is_added_to_the_saved_ones(self):
+        self.run_cli(str(self.samples))
         other = self.root / "Other"
         other.mkdir()
-        self.run_cli(str(other))
-        self.assertEqual(self.settings()["export"], str(other / "Kitjutsu Packs"))
+        self.run_cli(str(other), str(self.samples))
+        self.assertEqual(self.settings()["sources"], [str(self.samples), str(other)])
 
-    def test_a_relative_library_is_saved_as_an_absolute_path(self):
+    def test_a_relative_folder_is_saved_as_an_absolute_path(self):
         with contextlib.chdir(self.root):
             self.run_cli("Samples")
-        self.assertEqual(self.settings()["library"], str(self.samples))
+        self.assertEqual(self.settings()["sources"], [str(self.samples)])
 
-    def test_no_library_and_none_saved_is_exit_2_with_a_usage_line(self):
+    def test_no_folder_at_all_starts_the_page_with_a_hint(self):
         code, stderr = self.run_cli()
-        self.assertEqual(code, 2)
-        self.assertIn("Give the folder of your samples: kitjutsu ~/Music/Samples", stderr)
-        self.assertEqual(self.served, [])
+        self.assertEqual(code, 0)
+        self.assertIn("press . in the page", stderr)
+        self.assertEqual(self.library().sources, [])
 
-    def test_a_missing_library_is_refused(self):
+    def test_a_missing_folder_is_refused(self):
         code, stderr = self.run_cli(str(self.root / "Nowhere"))
         self.assertEqual(code, 2)
-        self.assertIn("not found", stderr)
+        self.assertIn("No folder at", stderr)
         self.assertFalse((self.data / "settings.json").exists())
 
-    def test_a_file_as_library_is_refused(self):
+    def test_a_file_as_folder_is_refused(self):
         a_file = self.root / "kick.wav"
         a_file.write_bytes(b"RIFF")
         code, stderr = self.run_cli(str(a_file))
@@ -96,12 +94,19 @@ class FolderTests(CliTestCase):
         self.assertIn("not a folder", stderr)
         self.assertEqual(self.served, [])
 
-    def test_a_saved_library_that_is_gone_is_refused(self):
+    def test_a_folder_inside_a_saved_source_is_refused(self):
+        (self.samples / "Kicks").mkdir()
+        self.run_cli(str(self.samples))
+        code, stderr = self.run_cli(str(self.samples / "Kicks"))
+        self.assertEqual(code, 2)
+        self.assertIn("one is inside the other", stderr)
+
+    def test_a_saved_folder_that_is_gone_still_starts(self):
         self.run_cli(str(self.samples))
         self.samples.rmdir()
-        code, stderr = self.run_cli()
-        self.assertEqual(code, 2)
-        self.assertIn("not found", stderr)
+        code, _ = self.run_cli()
+        self.assertEqual(code, 0)  # a drive that is not plugged in: the page says the folder is not found
+        self.assertEqual(self.library().sources, [self.samples])
 
     def test_a_file_as_export_folder_is_refused(self):
         a_file = self.root / "packs.txt"

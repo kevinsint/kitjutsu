@@ -66,7 +66,7 @@ var state = {
   started: false, side: 'lib', sel: 0, setSel: 0, pageSize: 10, filters: [], set: [], setName: 'set-01',
   format: 'digitakt2', names: {}, picker: null, ask: null, folders: null, chosen: [], menu: null, menuSel: 0, menuPick: null, edit: null, exportView: null, undo: [],
   status: 'Loading the library...', sort: null, loop: { mode: 'off', bpm: 120, beats: 1 }, index: null,
-  exporting: false, savingPart: false
+  exporting: false, savingPart: false, polling: false, keepStatus: false, sources: [], exportPath: null
 };
 
 function byId(id) { return sampleMap.get(id); }
@@ -430,12 +430,15 @@ function scanWords(before, st) { // one sentence when a scan phase starts or the
   if (st.indexing) return before && before.indexing && before.phase === st.phase ? '' : PHASE_WORDS[st.phase] || '';
   return before && before.indexing ? 'Scan done. ' + count(st.samples) + ' samples.' : '';
 }
-function libraryName() { return (state.index && state.index.library) || 'library'; } // the library folder's own name
-function exportFolder() { return (state.index && state.index.export) || 'the export folder'; } // where packs go, as the server names it
+function folderName(path) { return path || 'all folders'; } // the top of the tree holds each source folder
+function exportFolder() { return (state.index && state.index.export) || 'no export folder yet'; } // where kits go, as the server names it
+function missingSources(st) { return ((st && st.sources) || []).filter(function (src) { return !src.ok; }).map(function (src) { return src.label; }); }
 function indexText() {
   var st = state.index;
   if (!st) return 'connecting...';
-  if (!st.assets_ok) return 'the library folder is not found';
+  if (!st.sources.length) return 'no source folder: press . to add one';
+  var missing = missingSources(st);
+  if (missing.length && !st.indexing) return 'not found: ' + missing.join(', ') + ' -- ' + count(st.samples) + ' samples';
   if (st.indexing && st.phase === 'files') return 'scanning ' + count(st.done) + ' of ' + count(st.total) + ' files';
   if (st.indexing && st.phase === 'peaks') return 'drawing the long files: ' + count(st.done) + ' of ' + count(st.total);
   if (st.indexing && st.phase === 'guesses') return 'listening for instruments and tempos: ' + count(st.done) + ' of ' + count(st.total);
@@ -473,7 +476,7 @@ var LEGENDS = {
   lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
   set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
-  settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Space] pause or play on', '[.] or [Esc] close'],
+  settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove a source folder', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
   menuPick: ['type to narrow the list', '[Up/Down] choose', '[Tab] complete', '[Enter] set', '[Esc] back']
 };
@@ -522,7 +525,7 @@ function sampleWords(s) {
   if (!s) return 'No sample selected.';
   var parts = [packName(s.id) ? packName(s.id) + ', renamed from ' + s.name : s.name, s.inst + (s.instGuess ? ' (a guess)' : ''), s.key ? 'key ' + s.key + (s.keyGuess ? ' (a guess)' : '') : 'no key',
     s.bpm ? s.bpm + ' BPM' + (s.bpmGuess ? ' (a guess)' : '') : '',
-    s.len.toFixed(2) + ' seconds', 'style ' + s.style, tagWords(s.tags), countWords(markersOf(s).length, 'marker', 'no markers'), 'folder ' + (s.dir || libraryName()),
+    s.len.toFixed(2) + ' seconds', 'style ' + s.style, tagWords(s.tags), countWords(markersOf(s).length, 'marker', 'no markers'), 'folder ' + s.dir,
     s.energy == null ? 'energy not measured' : 'energy ' + s.energy + ' of 5', s.date ? 'changed ' + s.date : 'date not known', state.set.indexOf(s.id) !== -1 ? 'in the kit' : 'not in the kit', s.rejected ? 'marked to delete' : ''];
   return parts.filter(Boolean).join(', ') + '.';
 }
@@ -531,7 +534,7 @@ function countWords(n, word, none) { return n ? n + ' ' + word + (n === 1 ? '' :
 function editWords(e, s) { // the part, then each field the editor can set, as editLines shows them
   return 'Editor. Part from ' + e.start.toFixed(3) + ' to ' + e.end.toFixed(3) + ' seconds, ' + (e.end - e.start).toFixed(3) + ' seconds long. View ' + e.view.from.toFixed(2) + ' to ' + e.view.to.toFixed(2) + ' seconds. '
     + 'Instrument ' + instText(s) + (s.instGuess ? ' (a guess)' : '') + ', style ' + s.style + ', key ' + keyText(s) + (s.keyGuess ? ' (a guess)' : '')
-    + ', ' + (s.energy == null ? 'energy not measured' : 'energy ' + s.energy + ' of 5') + ', ' + tagWords(s.tags) + ', folder ' + (s.dir || libraryName()) + '.';
+    + ', ' + (s.energy == null ? 'energy not measured' : 'energy ' + s.energy + ' of 5') + ', ' + tagWords(s.tags) + ', folder ' + s.dir + '.';
 }
 function pickerWords() {
   var p = state.picker;
@@ -611,7 +614,7 @@ function detailText() {
   var s = currentSample();
   if (!s) return '';
   var kind = s.cut ? 'part of ' + (byId(s.cut.src) ? byId(s.cut.src).name : 'a removed file') : s.kind + (s.bpm ? ' ' + bpmText(s) : '');
-  return ['folder: ' + (s.dir || libraryName()), kind, 'style: ' + s.style, 'key: ' + (s.key ? keyText(s) + (s.keyGuess ? ' (a guess)' : '') : 'none'), 'tags: ' + (s.tags.join(', ') || 'none')].join(' │ ');
+  return ['folder: ' + s.dir, kind, 'style: ' + s.style, 'key: ' + (s.key ? keyText(s) + (s.keyGuess ? ' (a guess)' : '') : 'none'), 'tags: ' + (s.tags.join(', ') || 'none')].join(' │ ');
 }
 function libColumns(w) { // 17 = the 4 marks and their space, the instrument and the space before the frame
   return { date: w >= 80, key: w >= 70, len: w >= 62, energy: w >= 47,
@@ -631,10 +634,10 @@ function libCell(s, selected, c, w) {
 }
 function strike(s, html) { return s.rejected ? '<span class="strike">' + html + '</span>' : html; } // a marked row keeps its line through when selected
 function emptyLibText() {
-  if (!samples.length) return state.index && state.index.indexing ? ' The scan is running. The samples come in a moment.' : ' No sample in the library yet.';
+  if (!samples.length) return state.index && state.index.indexing ? ' The scan is running. The samples come in a moment.' : (state.index && state.index.sources && !state.index.sources.length ? ' No source folder yet. Press . for the settings, then A to add a folder.' : ' No sample in the library yet.');
   return ' No sample matches. Press F to change the filters.';
 }
-function filterValueText(f) { return f.field === 'd' ? (f.value || libraryName()) + '/*' : f.value; }
+function filterValueText(f) { return f.field === 'd' ? (f.value ? f.value + '/*' : folderName('')) : f.value; }
 function filterText(f) { return (f.field === '/' ? 'name' : FIELDS[f.field].name.toLowerCase()) + '=' + filterValueText(f); }
 function libCells(w, rows) {
   var c = libColumns(w);
@@ -663,7 +666,7 @@ function infoLines(s) { // every detail of the selected sample, the most useful 
   var slot = state.set.indexOf(s.id), src = s.cut ? fileOf(s) : null;
   return ['name    ' + s.name + (s.rejected ? '   (marked to delete)' : ''),
     'kit     ' + (slot === -1 ? 'not in the kit' : 'slot ' + pad2(slot + 1) + (packName(s.id) ? ', renamed ' + packName(s.id) : '')),
-    'folder  ' + (s.dir || libraryName()),
+    'folder  ' + s.dir,
     'kind    ' + (s.cut ? 'cut of ' + (src ? src.name : 'a removed file') + ', ' + s.cut.start.toFixed(3) + ' to ' + s.cut.end.toFixed(3) + ' s' : s.kind + (s.bpm ? ', ' + bpmText(s) : '')),
     'inst    ' + instText(s) + (s.instGuess ? ' (a guess)' : '') + '    key ' + keyText(s) + (s.keyGuess ? ' (a guess)' : ''),
     'style   ' + s.style,
@@ -701,7 +704,7 @@ function menuTitle() {
 }
 function libTitle(rows) {
   if (state.menu && state.side === 'lib') return menuTitle();
-  if (state.folders) return 'FOLDERS -- ' + libraryName() + '/' + state.folders.path;
+  if (state.folders) return 'FOLDERS -- ' + folderName(state.folders.path);
   var shown = visible().length;
   return 'LIBRARY -- ' + count(shown) + ' of ' + count(samples.length) + ' -- page ' + (Math.floor(state.sel / rows) + 1) + '/' + Math.max(1, Math.ceil(shown / rows));
 }
@@ -756,7 +759,7 @@ function editLines() {
   body.push(span('a', fit('part: ' + e.start.toFixed(3) + ' s to ' + e.end.toFixed(3) + ' s = ' + (e.end - e.start).toFixed(3) + ' s of ' + s.len.toFixed(2) + ' s', cols)));
   body.push(fit('', cols));
   ['[I] instrument  ' + instText(s) + (s.instGuess ? '  (a guess)' : ''), '[S] style       ' + s.style, '[K] key         ' + keyText(s) + (s.keyGuess ? '  (a guess)' : ''),
-    '[E] energy      ' + energyBar(s.energy), '[T] tags        ' + (s.tags.join(', ') || 'none'), '    folder      ' + (s.dir || libraryName())
+    '[E] energy      ' + energyBar(s.energy), '[T] tags        ' + (s.tags.join(', ') || 'none'), '    folder      ' + s.dir
   ].forEach(function (text) { body.push(esc(fit(text, cols))); });
   return panelScreen('EDIT AND CATEGORISE -- ' + s.name, body);
 }
@@ -795,7 +798,7 @@ function folderRows(path) { // this folder first, then its subfolders, each with
     var name = s.dir.slice(prefix.length).split('/')[0];
     counts.set(name, (counts.get(name) || 0) + 1);
   });
-  var rows = [{ label: '= all of ' + (path || libraryName()) + ', with every subfolder', path: path, count: here }];
+  var rows = [{ label: '= ' + (path ? 'all of ' + path : 'all folders') + ', with every subfolder', path: path, count: here }];
   Array.from(counts.keys()).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (name) {
     rows.push({ label: name + '/', path: prefix + name, count: counts.get(name) });
   });
@@ -805,7 +808,7 @@ function folderCells(w, rows) {
   var f = state.folders, list = folderRows(f.path);
   f.sel = clamp(f.sel, 0, list.length - 1);
   var page = Math.floor(f.sel / rows);
-  var cells = [span('d', fit(' ' + libraryName() + '/' + f.path, w)), span('h', fit('   ' + fit('FOLDER', w - 12) + ' SAMPLES', w))];
+  var cells = [span('d', fit(' ' + folderName(f.path), w)), span('h', fit('   ' + fit('FOLDER', w - 12) + ' SAMPLES', w))];
   for (var i = 0; i < rows; i++) {
     var row = list[page * rows + i];
     if (!row) { cells.push(fit('', w)); continue; }
@@ -817,7 +820,7 @@ function folderCells(w, rows) {
 }
 function folderWords() {
   var f = state.folders, list = folderRows(f.path), row = list[f.sel];
-  return 'Folders. In ' + libraryName() + '/' + f.path + '. ' + (row ? row.label + ', ' + row.count + ' samples, ' + (f.sel + 1) + ' of ' + list.length + '.' : '');
+  return 'Folders. In ' + folderName(f.path) + '. ' + (row ? row.label + ', ' + row.count + ' samples, ' + (f.sel + 1) + ' of ' + list.length + '.' : '');
 }
 function openFolders() {
   var current = state.filters.find(function (f) { return f.field === 'd'; });
@@ -834,7 +837,7 @@ function folderKey(k) {
   else if (k === 'ArrowRight' && row && row.path !== f.path) {
     if (folderRows(row.path).length > 1) { f.path = row.path; f.sel = 0; } else state.status = row.label + ' has no subfolder. Enter shows its samples.';
   } else if (k === 'ArrowLeft') {
-    if (!f.path) state.status = 'This is the top: the ' + libraryName() + ' folder.';
+    if (!f.path) state.status = 'This is the top: each source folder is here. Press . to add one.';
     else { var parent = f.path.split('/').slice(0, -1).join('/'), name = f.path.split('/').pop(); f.path = parent; f.sel = Math.max(0, folderRows(parent).findIndex(function (r) { return r.label === name + '/'; })); }
   } else if (k === 'Enter' && row) { applyFolder(row); return true; }
   else return k === 'Tab';
@@ -853,17 +856,30 @@ function applyFolder(row) {
 // ---------- menus: F the filters, . the settings; a menu takes the place of the list and holds the keys ----------
 // Up/Down choose an item, Enter (or the item's letter) opens its values: typing narrows them, Tab completes, Enter sets.
 var FILTER_KEYS = ['i', 's', 'k', 'e', 'l', 't', 'd', '/'];
-var MENU_ITEMS = { filters: FILTER_KEYS.concat(['o']), settings: ['f'], bulk: ['i', 's', 'k', 'e', 't', 'r'] };
+var MENU_ITEMS = { filters: FILTER_KEYS.concat(['o']), settings: ['f', 'x', 'a'], bulk: ['i', 's', 'k', 'e', 't', 'r'] };
+var FOLDER_PICKS = ['a', 'x']; // the items whose value is a folder path: the server completes it
 var MENU_CLOSE = { filters: 'f', settings: '.' }; // the key that opened the menu closes it; EDIT opens with Cmd+Enter, Escape closes it
+function menuItems(menu) { // the settings list each source folder after their own items: Backspace removes the chosen one
+  var items = MENU_ITEMS[menu];
+  return menu === 'settings' ? items.concat(state.sources.map(function (src) { return 'src' + src.id; })) : items;
+}
+function sourceOf(key) { return state.sources.find(function (src) { return 'src' + src.id === key; }); }
 function menuLabel(key) {
   if (state.menu === 'bulk' && (key === 't' || key === 'r')) return key === 't' ? 'add a tag' : 'remove a tag';
-  return key === '/' ? 'words in the name' : key === 'f' ? 'export format' : key === 'o' ? 'sort order' : FIELDS[key].name.toLowerCase();
+  if (sourceOf(key)) return sourceOf(key).label;
+  var named = { '/': 'words in the name', f: 'export format', o: 'sort order', x: 'export folder', a: 'add a folder' }[key];
+  return named || FIELDS[key].name.toLowerCase();
 }
 function menuVerb(key) { // the words before the item, on the line where the user types
-  if (state.menu !== 'bulk') return key === 'f' || key === 'o' ? 'set the ' : 'filter by ';
+  if (key === 'a') return '';
+  if (state.menu !== 'bulk') return key === 'f' || key === 'o' || key === 'x' ? 'set the ' : 'filter by ';
   return key === 't' || key === 'r' ? '' : 'set the ';
 }
 function menuValue(key) { // what the item shows or sets now
+  var src = sourceOf(key);
+  if (src) return src.folder + (src.ok ? '' : '   (not found)');
+  if (key === 'x') return state.exportPath || 'none: choose one before an export';
+  if (key === 'a') return '';
   if (key === 'f') return formatText();
   if (key === 'o') return sortText();
   if (state.menu === 'bulk') return bulkValue(key);
@@ -871,17 +887,19 @@ function menuValue(key) { // what the item shows or sets now
   return on ? filterValueText(on) : '';
 }
 function menuLines() { // the lines of the open menu, as plain text: one per item, then the other keys
-  var lines = MENU_ITEMS[state.menu].map(function (key) { return '[' + key.toUpperCase() + '] ' + fit(menuLabel(key), 18) + ' ' + menuValue(key); });
+  var lines = menuItems(state.menu).map(function (key) { return (sourceOf(key) ? '    ' : '[' + key.toUpperCase() + '] ') + fit(menuLabel(key), 18) + ' ' + menuValue(key); });
   if (state.menu === 'bulk') return lines.concat(['', '[Backspace] deselect all']);
+  if (state.menu === 'settings') return lines.concat(['', state.sources.length ? '[Backspace] remove the chosen source folder (its edits come back if you add it again)' : 'No source folder yet: [A] adds one.']);
   return state.menu === 'filters' ? lines.concat(['', '[Backspace] remove the last filter']) : lines;
 }
 function menuCells(w, rows) { // the same number of cells as the list it replaces: a hint line, a free line, then the rows
   if (state.menuPick) return menuPickCells(w, rows);
   var lines = menuLines();
-  var cells = [span('d', fit({ filters: ' A blank value means no filter.', settings: ' The settings are saved with the kit.', bulk: ' A value goes to each selected sample.' }[state.menu], w)), fit('', w)];
+  var cells = [span('d', fit({ filters: ' A blank value means no filter.', settings: ' The format is saved with the kit; the folders, for the next start.', bulk: ' A value goes to each selected sample.' }[state.menu], w)), fit('', w)];
+  var page = rows > 0 ? Math.floor(state.menuSel / rows) : 0; // a page at a time: the chosen row is always on the screen
   for (var i = 0; i < rows; i++) {
-    var text = lines[i] !== undefined ? cell((i === state.menuSel ? '>' : ' ') + lines[i], w) : cell('', w);
-    cells.push(i === state.menuSel ? span('on', text) : keysHtml(text));
+    var at = page * rows + i, text = lines[at] !== undefined ? cell((at === state.menuSel ? '>' : ' ') + lines[at], w) : cell('', w);
+    cells.push(at === state.menuSel ? span('on', text) : keysHtml(text));
   }
   return cells;
 }
@@ -907,8 +925,27 @@ function completeOrder(options, q) { // the values that start with the typed let
   var starts = options.filter(function (o) { return String(o.value).toLowerCase().indexOf(q) === 0; });
   return starts.concat(options.filter(function (o) { return starts.indexOf(o) === -1; }));
 }
+function folderOptions(pick) { // the typed path first (Enter takes it as it is), then the folders that complete it
+  var typed = pick.q ? [{ value: pick.q, typed: true }] : [];
+  return typed.concat((pick.choices || []).filter(function (path) { return path !== pick.q; }).map(function (path) { return { value: path }; }));
+}
+function loadFolderChoices(pick) { // the server lists the subfolders that complete the typed path; an answer for older text is dropped
+  var asked = pick.q;
+  pick.loading = true;
+  return api('GET', 'api/folders?path=' + encodeURIComponent(asked)).then(function (payload) {
+    if (state.menuPick !== pick || pick.q !== asked) return;
+    pick.choices = payload.folders || [];
+    pick.loading = false;
+    render();
+  }).catch(function (err) {
+    if (state.menuPick !== pick || pick.q !== asked) return; // an error about older text says nothing now
+    pick.loading = false;
+    fail('The folders did not load', err);
+  });
+}
 function menuOptions(pick) { // the values of the open item that hold the typed letters
   var q = pick.q.toLowerCase();
+  if (FOLDER_PICKS.indexOf(pick.key) !== -1) return folderOptions(pick);
   if (state.menu === 'bulk') return bulkOptions(pick, q);
   if (pick.key === 'o') return sortOptions(q);
   if (pick.key === 'f') return completeOrder(FORMATS.filter(function (f) { return f.label.toLowerCase().indexOf(q) !== -1; }).map(function (f) { return { value: f.label, id: f.id }; }), q);
@@ -938,14 +975,21 @@ function menuPickCells(w, rows) { // the typed letters with the completion in gr
   pick.idx = clamp(pick.idx, 0, Math.max(0, options.length - 1));
   var target = menuTarget(pick, options), q = pick.q;
   var ghost = q && target.toLowerCase().indexOf(q.toLowerCase()) === 0 ? target.slice(q.length) : ''; // nothing typed: no completion yet
-  var typed = ' ' + (menuVerb(pick.key) + menuLabel(pick.key)).toUpperCase() + ': ' + q + (ghost ? '' : '_');
+  var head = ' ' + (menuVerb(pick.key) + menuLabel(pick.key)).toUpperCase() + ': ', room0 = w - head.length - 2;
+  if (q.length + ghost.length > room0 && room0 > 8) { // a path longer than the line: its end stays in view, where the user types
+    var shownQ = '~' + q.slice(Math.max(0, q.length - room0 + 1));
+    ghost = ghost.slice(0, Math.max(0, room0 - shownQ.length));
+    q = shownQ;
+  }
+  var typed = head + q + (ghost ? '' : '_');
   var line = fit(typed + ghost, w);
-  var cells = [span('d', fit(' Type to narrow the list. Tab completes.', w)), span('a', line.slice(0, typed.length)) + span('d', line.slice(typed.length)), fit('', w)];
+  var hint = FOLDER_PICKS.indexOf(pick.key) !== -1 ? ' Type the path of the folder. Tab completes it, Enter takes it.' : ' Type to narrow the list. Tab completes.';
+  var cells = [span('d', fit(hint, w)), span('a', line.slice(0, typed.length)) + span('d', line.slice(typed.length)), fit('', w)];
   var room = rows - 1, page = Math.floor(pick.idx / room);
   for (var i = 0; i < room; i++) {
     var at = page * room + i, o = options[at];
     if (!o) { cells.push(i === 0 && !options.length ? span('d', fit(' No value matches.', w)) : fit('', w)); continue; }
-    var label = o.typed ? 'name holds "' + o.value + '"' : (o.fresh ? 'new: ' : '') + String(o.value);
+    var label = o.typed ? (FOLDER_PICKS.indexOf(pick.key) !== -1 ? 'use ' + o.value : 'name holds "' + o.value + '"') : (o.fresh ? 'new: ' : '') + String(o.value);
     var text = fit((at === pick.idx ? '> ' : '  ') + fit(label, w - 10) + (o.count != null ? String(o.count).padStart(7) : ''), w);
     cells.push(at === pick.idx ? span('on', text) : esc(text));
   }
@@ -956,13 +1000,22 @@ function menuWords() {
   if (pick) {
     var options = menuOptions(pick), o = options[pick.idx];
     var verb = menuVerb(pick.key) + menuLabel(pick.key), head = verb.charAt(0).toUpperCase() + verb.slice(1) + (pick.q ? ', typed ' + pick.q : '') + '. ';
+    if (FOLDER_PICKS.indexOf(pick.key) !== -1) {
+      head += pick.q ? '' : 'Type the path of the folder. Tab completes it, Enter takes it. ';
+      if (!o) return head + (pick.loading ? 'Loading the folders.' : 'No folder completes this path.');
+      return head + (o.typed ? 'Use this path: ' + o.value : o.value) + ', ' + (pick.idx + 1) + ' of ' + options.length + '.' + (pick.loading ? ' Loading the folders.' : '');
+    }
     return head + (o ? o.value + (o.count != null ? ', ' + o.count + ' samples' : '') + ', ' + (pick.idx + 1) + ' of ' + options.length + '.' : 'No value matches.');
   }
   if (state.menu === 'bulk') {
     var item = MENU_ITEMS.bulk[state.menuSel], shown = bulkValue(item); // blank on the screen, "none" in words; the remove item has no value
     return 'Edit ' + plural(state.chosen.length, 'selected sample') + '. ' + menuLabel(item) + (shown ? ' ' + shown : item === 'r' ? '' : ' none') + '.';
   }
-  if (state.menu === 'settings') return 'Settings. Export format ' + formatText() + '. Enter or F lists the formats.';
+  if (state.menu === 'settings') {
+    var key = menuItems('settings')[state.menuSel], value = menuValue(key);
+    var how = sourceOf(key) ? ' Backspace removes this source folder.' : key === 'f' ? ' Enter lists the formats.' : ' Enter opens it to type a path.';
+    return 'Settings. ' + menuLabel(key) + (value ? ' ' + value : '') + ', ' + (state.menuSel + 1) + ' of ' + menuItems('settings').length + '.' + how;
+  }
   var on = state.filters.map(function (f) { return filterText(f).replace('=', ' '); }).join(', ');
   return 'Filters. ' + (on ? 'On now: ' + on + '.' : 'No filter is on.') + ' ' + menuLabel(MENU_ITEMS.filters[state.menuSel]) + ', ' + (state.menuSel + 1) + ' of ' + MENU_ITEMS.filters.length + '.';
 }
@@ -978,11 +1031,18 @@ function openMenu(name) {
 function openMenuPick(key) {
   if (key === 'd') { state.menu = null; openFolders(); return; } // the folders have their own view: a tree to walk
   state.menuPick = { key: key, q: '', idx: 0 };
+  if (FOLDER_PICKS.indexOf(key) !== -1) { // the export folder starts from the one now; with no text, the server offers home and the root
+    if (key === 'x' && state.exportPath) state.menuPick.q = state.exportPath.replace(/\/?$/, '/');
+    loadFolderChoices(state.menuPick);
+  }
   render();
 }
 function applyMenuPick() { // the value goes on, and the menu stays open for the next one
   var pick = state.menuPick, o = menuOptions(pick)[pick.idx];
+  if (!o && FOLDER_PICKS.indexOf(pick.key) !== -1) { state.status = 'Type a path first.'; render(); return; }
   if (!o) return; // nothing matches: the list stays open
+  if (pick.key === 'a') { addSource(o.value, pick); return; } // the field closes when the server takes the path
+  if (pick.key === 'x') { setExport(o.value, pick); return; }
   state.menuPick = null;
   if (state.menu === 'bulk') { applyBulk(pick.key, o.value); return; }
   if (pick.key === 'f') { setFormat(o.id); return; }
@@ -997,21 +1057,26 @@ function menuPickKey(ev, k) {
   var pick = state.menuPick;
   if (k === 'Escape') { state.menuPick = null; render(); return; } // back to the items
   if (k === 'Enter') { applyMenuPick(); return; }
+  var before = pick.q, folder = FOLDER_PICKS.indexOf(pick.key) !== -1;
   if (k === 'Tab' || k === 'ArrowRight') completeMenuPick(pick);
   else if (k === 'ArrowDown' || k === 'ArrowUp') pick.idx = clamp(pick.idx + (k === 'ArrowDown' ? 1 : -1), 0, Math.max(0, menuOptions(pick).length - 1));
   else if (k === 'Backspace') { pick.q = pick.q.slice(0, -1); pick.idx = 0; }
-  else if (ev.key.length === 1 && pick.q.length < 40) { pick.q += ev.key; pick.idx = 0; }
+  else if (ev.key.length === 1 && pick.q.length < (folder ? MAX_PATH_CHARS : 40)) { pick.q += ev.key; pick.idx = 0; }
+  if (folder && pick.q !== before) loadFolderChoices(pick);
   render();
 }
 function menuKey(ev) { // the keys of the list (the loop, the sort, Delete) wait until the menu closes
-  var k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key, menu = state.menu, items = MENU_ITEMS[menu];
+  var k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key, menu = state.menu, items = menuItems(menu);
   if (ev.metaKey || ev.ctrlKey) return; // Cmd+L and the other browser keys still work
   ev.preventDefault();
   if (state.menuPick) { menuPickKey(ev, k); return; }
   if (k === 'Escape' || k === MENU_CLOSE[menu]) { state.menu = null; state.status = { filters: 'Filters', settings: 'Settings', bulk: 'Edit' }[menu] + ' closed.'; render(); return; }
   if (k === ' ') { togglePlay(); return; }
   if (k === 'ArrowDown' || k === 'ArrowUp') { state.menuSel = clamp(state.menuSel + (k === 'ArrowDown' ? 1 : -1), 0, items.length - 1); render(); return; }
+  var chosenSource = sourceOf(items[state.menuSel]);
+  if (k === 'Enter' && chosenSource) return; // a source folder has no values: menuWords already says Backspace removes it
   if (k === 'Enter') { openMenuPick(items[state.menuSel]); return; }
+  if (menu === 'settings' && (k === 'Backspace' || k === 'Delete')) { if (chosenSource && !ev.repeat) removeSource(chosenSource); return; } // a held key removes one folder only
   if (menu === 'filters' && k === 'Backspace') { removeLastFilter(); return; }
   if (menu === 'bulk' && k === 'Backspace') { state.menu = null; clearChosen(); return; }
   if (items.indexOf(k) === -1) return; // another key does nothing: the menu stays
@@ -1362,9 +1427,55 @@ function switchSide(side) {
   render(); playSample(currentSample());
 }
 
+// ---------- folders: the source folders and the export folder, saved by the server for the next start ----------
+var MAX_PATH_CHARS = 1024; // as library.py MAX_PATH_CHARS
+function setSettings(saved) {
+  state.sources = (saved && saved.sources) || [];
+  state.exportPath = (saved && saved.export) || null;
+  state.menuSel = clamp(state.menuSel, 0, Math.max(0, menuItems(state.menu || 'settings').length - 1));
+}
+function loadSettings() {
+  return api('GET', 'api/settings').then(function (saved) { setSettings(saved); render(); });
+}
+function folderDone(pick, status) { // the server took the path: the field closes, and the scan that follows keeps this sentence first
+  if (state.menuPick === pick) state.menuPick = null;
+  state.status = status;
+  state.keepStatus = true;
+  render();
+  followScan();
+}
+function addSource(path, pick) {
+  state.status = 'Adding ' + path + '...';
+  render();
+  return api('POST', 'api/sources', { path: path }).then(function (saved) {
+    setSettings(saved);
+    var added = state.sources[state.sources.length - 1];
+    folderDone(pick, 'Added ' + (added ? added.label : path) + '. The scan reads its samples; D shows it at the top of the folders.');
+  }).catch(function (err) { fail('The folder was not added', err); }); // the field stays open with the path, to correct it
+}
+function removeSource(src) {
+  state.status = 'Removing ' + src.label + '...';
+  render();
+  return api('DELETE', 'api/sources/' + src.id).then(function (saved) {
+    setSettings(saved);
+    state.filters = state.filters.filter(function (f) { return !(f.field === 'd' && inFolder(f.value, src.label)); }); // a folder filter inside it shows nothing now
+    state.status = 'Removed ' + src.label + '. ' + plural(state.sources.length, 'source folder') + ' left. Add it again to get its samples back with their edits.';
+    render();
+    loadSamples().catch(function (err) { fail('The folder is removed, but the list did not reload', err); });
+  }, function (err) { fail('The folder was not removed', err); });
+}
+function setExport(path, pick) {
+  return api('PUT', 'api/export', { path: path }).then(function (saved) {
+    setSettings(saved);
+    if (state.index) state.index.export = state.exportPath; // until the next status names it as the server does
+    folderDone(pick, 'Kits go to ' + state.exportPath + ' now.'); // an export folder inside a source folder leaves the list
+  }).catch(function (err) { fail('The export folder was not set', err); });
+}
+
 // ---------- export: the server writes the folder ----------
 function openExport() {
   if (!state.set.length) { state.status = 'The kit is empty. There is nothing to export.'; render(); return; }
+  if (!state.index || !state.index.export) { state.status = 'Choose the export folder first: press . for the settings, then X.'; render(); return; }
   state.exportView = { result: null };
   state.status = '';
   render();
@@ -1436,7 +1547,7 @@ function sendCut(target) { // pack: a part that exists only in the pack; folder:
   api('POST', 'api/parts', { src: origin, start: offset + e.start, end: offset + e.end, target: target }).then(function (row) {
     state.savingPart = false;
     var saved = addSaved(row, target === 'folder' ? 'add' : 'part');
-    state.status = target === 'folder' ? 'Wrote ' + saved.name + ' in ' + (saved.dir || libraryName()) + ' and added it to the kit.' : 'Saved ' + saved.name + ' in the kit only.';
+    state.status = target === 'folder' ? 'Wrote ' + saved.name + ' in ' + saved.dir + ' and added it to the kit.' : 'Saved ' + saved.name + ' in the kit only.';
     nextCut(e, s);
     render();
   }).catch(function (err) { fail(target === 'folder' ? 'The file was not written' : 'The part was not saved', err); });
@@ -1449,8 +1560,8 @@ function savePart() {
     render(); return;
   }
   if (state.savingPart) return; // one part at a time: the next cut starts where this one ends
-  ask('Save the part: [K] in the kit only, or [F] as a new file in ' + (s.dir || libraryName()) + ' (the original stays as it is)',
-    'Save the part. Press K to keep it in the kit only, or F to write a new file in ' + (s.dir || libraryName()) + '. The original stays as it is. Escape cancels.',
+  ask('Save the part: [K] in the kit only, or [F] as a new file in ' + s.dir + ' (the original stays as it is)',
+    'Save the part. Press K to keep it in the kit only, or F to write a new file in ' + s.dir + '. The original stays as it is. Escape cancels.',
     ['[K] in the kit only', '[F] new file in the folder'], { k: function () { sendCut('pack'); }, f: function () { sendCut('folder'); } });
 }
 function zoomEdit(e, len, factor, anchor) { // factor 2 shows half of the time; the anchor stays in the middle
@@ -1758,14 +1869,21 @@ function pollStatus(polls) { // follows the scan; the list reloads now and then 
   api('GET', 'api/status').then(function (st) {
     var wasIndexing = state.index && state.index.indexing, said = scanWords(state.index, st);
     state.index = st;
-    if (!st.assets_ok) { state.status = 'The library folder ' + st.library + ' is not found. Start kitjutsu again with the folder of your samples.'; render(); return; }
+    if (!st.sources.length) said = 'No source folder yet. Press . for the settings, then A to add a folder.';
+    else if (!st.indexing && missingSources(st).length) said = 'Not found: ' + missingSources(st).join(', ') + '. Plug the drive in, or press . to remove the folder.';
+    if (state.keepStatus) { state.keepStatus = false; said = ''; } // the sentence of the user's own change is heard first
     if (said && state.started) state.status = said; // the screen reader hears the phase (the title line is hidden from it); before Start, the Start hint stays
-    if (!st.indexing) { if (wasIndexing) loadSamples().catch(function (err) { fail('The library did not load', err); }); render(); return; }
-    if (polls >= POLL_MAX) { state.status = 'The scan takes more than one hour. Load the page again to see the result.'; render(); return; }
+    if (!st.indexing) { state.polling = false; if (wasIndexing) loadSamples().catch(function (err) { fail('The library did not load', err); }); render(); return; }
+    if (polls >= POLL_MAX) { state.polling = false; state.status = 'The scan takes more than one hour. Load the page again to see the result.'; render(); return; }
     if (st.phase === 'files' && polls % RELOAD_EVERY === 0) loadSamples().catch(function (err) { fail('The library did not load', err); });
     render();
     setTimeout(function () { pollStatus(polls + 1); }, POLL_MS);
-  }).catch(function (err) { fail('The scan status did not load', err); });
+  }).catch(function (err) { state.polling = false; fail('The scan status did not load', err); });
+}
+function followScan() { // one poll loop at a time: a change of the folders starts a scan
+  if (state.polling) return;
+  state.polling = true;
+  pollStatus(0);
 }
 function boot() {
   document.addEventListener('keydown', onKey);
@@ -1784,8 +1902,9 @@ function boot() {
     restoreView();
     if (!state.started) state.status = viewRestored ? 'Click Start to go on where you left off.' : 'Click Start. Then all the work is on the keyboard.'; // the user may have started while the list loaded
     render();
-    pollStatus(0);
+    followScan();
   }).catch(function (err) { fail('The library did not load', err); });
+  loadSettings().catch(function (err) { fail('The settings did not load', err); });
 }
 
 boot();

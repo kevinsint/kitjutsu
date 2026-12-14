@@ -44,7 +44,7 @@ test('a scan phase is said once when it starts, and the end of the scan once', (
 });
 
 test('a sample says its BPM after its key, and says a guess', () => {
-  const scope = { packName: () => '', state: { set: [] }, markersOf: () => [], libraryName: () => 'Samples' };
+  const scope = { packName: () => '', state: { set: [] }, markersOf: () => [] };
   const { sampleWords } = lift([functionSource('tagWords'), functionSource('countWords'), functionSource('sampleWords')], ['sampleWords'], scope);
   const base = { id: 1, name: 'Groove Loop.wav', inst: 'perc', instGuess: false, key: '', keyGuess: false,
     len: 4, energy: 3, date: '2026-12-12', style: 'not known', tags: [], dir: '' };
@@ -59,18 +59,18 @@ test('the keys of the library, the pack and the export say what a ? means', () =
 });
 
 test('a sample says its style, tags, markers and folder, as the screen shows them', () => {
-  const scope = { packName: () => '', state: { set: [] }, markersOf: (s) => s.marks, libraryName: () => 'Samples' };
+  const scope = { packName: () => '', state: { set: [] }, markersOf: (s) => s.marks };
   const { sampleWords } = lift([functionSource('tagWords'), functionSource('countWords'), functionSource('sampleWords')], ['sampleWords'], scope);
   const base = { id: 1, name: 'Kick.wav', inst: 'kick', instGuess: false, key: '', keyGuess: false, bpm: null,
     len: 1, energy: 3, date: '', style: 'house', tags: ['warm', 'dusty'], marks: [{}, {}], dir: 'Drums/Kicks' };
   assert.match(sampleWords(base), /style house, tags warm and dusty, 2 markers, folder Drums\/Kicks/);
-  const bare = sampleWords({ ...base, style: 'not known', tags: [], marks: [], dir: '' });
-  assert.match(bare, /style not known, no tags, no markers, folder Samples/);
+  const bare = sampleWords({ ...base, style: 'not known', tags: [], marks: [], dir: 'Samples' });
+  assert.match(bare, /style not known, no tags, no markers, folder Samples/); // a file at the top of a source: its label
   assert.match(sampleWords({ ...base, marks: [{}] }), /, 1 marker,/);
 });
 
 test('the editor says the part and every field it can set', () => {
-  const scope = { instText: (s) => s.inst, keyText: (s) => s.key || 'no key', libraryName: () => 'Samples' };
+  const scope = { instText: (s) => s.inst, keyText: (s) => s.key || 'no key' };
   const { editWords } = lift([functionSource('tagWords'), functionSource('editWords')], ['editWords'], scope);
   const edit = { start: 0.5, end: 1.5, view: { from: 0, to: 2 } };
   const s = { inst: 'snare', instGuess: true, key: 'Am', keyGuess: false, style: 'techno', energy: 4, tags: ['tight'], dir: 'Snares' };
