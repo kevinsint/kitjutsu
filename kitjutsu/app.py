@@ -95,9 +95,10 @@ def register_routes(app: Flask, sample_library: library.Library) -> None:
 
     @app.get("/api/peaks/<int:sample_id>")
     def peaks(sample_id: int):
-        response = send_file(sample_library.peaks_file(sample_id), mimetype="application/octet-stream",
-                             conditional=True)
+        path, channels = sample_library.peaks_file(sample_id)
+        response = send_file(path, mimetype="application/octet-stream", conditional=True)
         response.headers["X-Peaks-Per-Second"] = str(library.PEAKS_PER_S)
+        response.headers["X-Peaks-Channels"] = str(channels)
         return response
 
     @app.get("/api/formats")

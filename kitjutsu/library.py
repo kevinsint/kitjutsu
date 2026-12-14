@@ -403,13 +403,17 @@ def wav_window(src: Path, start: float, duration: float, dest: Path) -> None:
 
 
 def peak_pairs(samples: array, channels: int) -> bytes:
-    """(min, max) of each PEAKS_BIN frames of interleaved samples, over every channel, as signed bytes."""
+    """(min, max) of each channel in each PEAKS_BIN frames of interleaved samples, as signed bytes:
+    bin 0 channel 0, bin 0 channel 1, bin 1 channel 0..."""
     out = array("b")
     step = PEAKS_BIN * channels
     for at in range(0, len(samples), step):
         chunk = samples[at:at + step]
-        out.append(min(chunk))
-        out.append(max(chunk))
+        for channel in range(channels):
+            values = chunk[channel::channels]
+            if values:
+                out.append(min(values))
+                out.append(max(values))
     return out.tobytes()
 
 
@@ -911,17 +915,19 @@ class Library:
             raise ApiError(404, "The file of this sample is gone: rescan the library")
         return row
 
-    def peaks_file(self, sample_id: int) -> Path:
-        """The cached peak table of a FILE sample, measured on the first request."""
+    def peaks_file(self, sample_id: int) -> tuple:
+        """The cached peak table of a FILE sample, measured on the first request, and its number of channels:
+        one or two (more channels are mixed down to two). The "ch" name leaves out the tables of before, mixed to one."""
         row = self._file_row(sample_id)
-        cached = self.cache_dir / f"{sample_id}-{row['mtime_ns']}.peaks"
+        channels = min(2, row["channels"] or 1)
+        cached = self.cache_dir / f"{sample_id}-{row['mtime_ns']}-ch.peaks"
         if not cached.is_file():
             for stale in self.cache_dir.glob(f"{sample_id}-*.peaks"):
                 stale.unlink(missing_ok=True)
             partial = cached.with_name(f".{uuid.uuid4().hex}.peaks")
-            partial.write_bytes(measure_peaks(self.assets / row["rel"], row["channels"] or 1))
+            partial.write_bytes(measure_peaks(self.assets / row["rel"], channels))
             os.replace(partial, cached)
-        return cached
+        return cached, channels
 
     def window_bytes(self, sample_id: int, start_text, duration_text) -> bytes:
         """A 16-bit WAV of [start, start + dur) of a FILE sample: how the page plays a part of a long recording."""

@@ -11,7 +11,7 @@ var KEEP_SOURCES = 16; // sources kept in memory, the oldest out first
 var apiBase = '';
 var waveG = null, headG = null;
 var frame = null; // the last frame of the page: { w, h, ratio, colors, src, view, edit }
-var sources = new Map(); // key -> { ready, failed, rate, chans, table, offset, end } or { ready, perSecond, data }
+var sources = new Map(); // key -> { ready, failed, rate, chans, tables, offset, end } or { ready, perSecond, channels, data }
 var play = null; // the sound that plays: { kind: 'clock' | 'media', ... }
 
 function nowMs() { return performance.timeOrigin + performance.now(); }
@@ -80,19 +80,23 @@ function parseWav(bytes) { // the server sends only PCM WAV: 8, 16, 24 or 32-bit
   }
   throw new Error('no audio data in the WAV file');
 }
-function withTable(parsed, offset) { // the lowest point, the highest point and the sum of squares of each bin, over every channel
-  var chans = parsed.chans, length = chans.length ? chans[0].length : 0, bins = Math.ceil(length / BIN);
+function binTable(data) { // the lowest point, the highest point and the sum of squares of each bin of one channel
+  var length = data.length, bins = Math.ceil(length / BIN);
   var table = { min: new Float32Array(bins), max: new Float32Array(bins), sq: new Float32Array(bins) };
   for (var b = 0; b < bins; b++) {
-    var s = rangeStats(chans, b * BIN, Math.min(length, (b + 1) * BIN) - 1);
+    var s = rangeStats([data], b * BIN, Math.min(length, (b + 1) * BIN) - 1);
     table.min[b] = s.lo; table.max[b] = s.hi; table.sq[b] = s.sq;
   }
-  return { rate: parsed.rate, chans: chans, table: table, offset: offset, end: offset + length / parsed.rate };
+  return table;
+}
+function withTable(parsed, offset) { // a table for each channel: each one is drawn in its own lane
+  var chans = parsed.chans, length = chans.length ? chans[0].length : 0;
+  return { rate: parsed.rate, chans: chans, tables: chans.slice(0, 2).map(binTable), offset: offset, end: offset + length / parsed.rate };
 }
 function pcmSource(id) { return load('pcm:' + id, 'audio/' + id, function (bytes) { return withTable(parseWav(bytes), 0); }); }
 function peakSource(id) {
   return load('peaks:' + id, 'peaks/' + id, function (bytes, res) {
-    return { perSecond: Number(res.headers.get('X-Peaks-Per-Second')) || 200, data: new Int8Array(bytes) };
+    return { perSecond: Number(res.headers.get('X-Peaks-Per-Second')) || 200, channels: Number(res.headers.get('X-Peaks-Channels')) || 1, data: new Int8Array(bytes) };
   });
 }
 function windowSource(id, len, view) { // the real samples around a narrow view of a long file; a new window when the view leaves it
@@ -121,8 +125,8 @@ function rangeStats(chans, a, b) { // a and b included; the sum of squares is th
   var n = chans.length ? Math.max(0, Math.min(b, chans[0].length - 1) - Math.max(0, a) + 1) : 0;
   return { lo: lo, hi: hi, sq: chans.length ? sq / chans.length : 0, n: n };
 }
-function pcmColumn(source, a, b) { // a and b are frames, included: a column also covers the first frame of the next, so the columns join
-  var lo = Infinity, hi = -Infinity, sq = 0, n = 0, table = source.table;
+function pcmColumn(source, a, b, ch) { // a and b are frames, included: a column also covers the first frame of the next, so the columns join
+  var lo = Infinity, hi = -Infinity, sq = 0, n = 0, table = source.tables[ch];
   if (b - a > BIN * 4) { // a wide column reads the peak table
     for (var k = Math.floor(a / BIN); k <= Math.floor(b / BIN) && k < table.min.length; k++) {
       if (k < 0) continue;
@@ -130,14 +134,15 @@ function pcmColumn(source, a, b) { // a and b are frames, included: a column als
       if (table.max[k] > hi) hi = table.max[k];
       sq += table.sq[k]; n += BIN;
     }
-  } else { var s = rangeStats(source.chans, a, b); lo = s.lo; hi = s.hi; sq = s.sq; n = s.n; }
+  } else { var s = rangeStats([source.chans[ch]], a, b); lo = s.lo; hi = s.hi; sq = s.sq; n = s.n; }
   return n && hi >= lo ? { lo: lo, hi: hi, rms: Math.sqrt(sq / n) } : { lo: 0, hi: 0, rms: 0 };
 }
-function peakColumn(source, t0, t1) { // the peak table has no RMS: the core is left out
-  var data = source.data, pairs = data.length / 2, lo = Infinity, hi = -Infinity;
-  for (var k = Math.max(0, Math.floor(t0 * source.perSecond)); k <= Math.floor(t1 * source.perSecond) && k < pairs; k++) {
-    if (data[2 * k] < lo) lo = data[2 * k];
-    if (data[2 * k + 1] > hi) hi = data[2 * k + 1];
+function peakColumn(source, t0, t1, ch) { // the peak table has no RMS: the core is left out. A bin holds a pair for each channel
+  var data = source.data, stride = 2 * (source.channels || 1), bins = Math.floor(data.length / stride), lo = Infinity, hi = -Infinity;
+  for (var k = Math.max(0, Math.floor(t0 * source.perSecond)); k <= Math.floor(t1 * source.perSecond) && k < bins; k++) {
+    var at = k * stride + 2 * ch;
+    if (data[at] < lo) lo = data[at];
+    if (data[at + 1] > hi) hi = data[at + 1];
   }
   return hi >= lo ? { lo: lo / 128, hi: hi / 128, rms: 0 } : { lo: 0, hi: 0, rms: 0 };
 }
@@ -169,7 +174,7 @@ function envelopeDrawer(g, column, w, y, ratio) { // zoomed out: the peaks, and 
     g.globalAlpha = 1; if (hasCore) fillBetween(g, coreTop, coreBottom);
   };
 }
-function lineDrawer(g, data, first, spp, w, y, ratio) { // zoomed in: a line through the samples (first channel), a dot on each at the end of the zoom
+function lineDrawer(g, data, first, spp, w, y, ratio) { // zoomed in: a line through the samples of one channel, a dot on each at the end of the zoom
   var from = Math.max(0, Math.floor(first) - 1), to = Math.min(data.length - 1, Math.ceil(first + w * spp) + 1);
   return function (color) {
     g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.25 * ratio; g.lineJoin = 'round';
@@ -180,12 +185,17 @@ function lineDrawer(g, data, first, spp, w, y, ratio) { // zoomed in: a line thr
     for (var j = from; j <= to; j++) { g.beginPath(); g.arc((j - first) / spp, y(data[j]), 1.75 * ratio, 0, 2 * Math.PI); g.fill(); }
   };
 }
-function drawerFor(g, source, view, w, y, ratio) {
+function drawerFor(g, source, view, w, y, ratio, ch) { // the drawing of one channel
   var width = view.to - view.from;
-  if (source.data) return envelopeDrawer(g, function (x) { return peakColumn(source, view.from + x / w * width, view.from + (x + 1) / w * width); }, w, y, ratio);
+  if (source.data) return envelopeDrawer(g, function (x) { return peakColumn(source, view.from + x / w * width, view.from + (x + 1) / w * width, ch); }, w, y, ratio);
   var spp = width * source.rate / w, first = (view.from - source.offset) * source.rate;
-  if (spp < 2) return lineDrawer(g, source.chans[0], first, spp, w, y, ratio);
-  return envelopeDrawer(g, function (x) { return pcmColumn(source, Math.floor(first + x * spp), Math.floor(first + (x + 1) * spp)); }, w, y, ratio);
+  if (spp < 2) return lineDrawer(g, source.chans[ch], first, spp, w, y, ratio);
+  return envelopeDrawer(g, function (x) { return pcmColumn(source, Math.floor(first + x * spp), Math.floor(first + (x + 1) * spp), ch); }, w, y, ratio);
+}
+function laneCount(source) { return Math.min(2, Math.max(1, source.data ? source.channels || 1 : source.chans.length)); } // left and right; a mono file has one lane
+function laneY(h, lanes, i) { // the height of a value in lane i: left on top, right below, each around its own zero line
+  var half = h / lanes / 2, mid = half * (2 * i + 1);
+  return function (v) { return mid - dbHeight(v) * half * 0.95; };
 }
 function clipColumns(g, ranges, draw, color) { // draws only inside the given ranges of x
   g.save();
@@ -200,16 +210,16 @@ function paint() { // full height is 0 dBFS, on a decibel scale (dbHeight), so a
   var f = frame, canvas = waveG.canvas;
   if (!f || !f.src) { canvas.width = canvas.width; return; } // a new width clears the canvas
   canvas.width = f.w; canvas.height = f.h;
-  var g = waveG, w = f.w, h = f.h, view = f.view, e = f.edit, width = view.to - view.from, mid = h / 2;
+  var g = waveG, w = f.w, h = f.h, view = f.view, e = f.edit, width = view.to - view.from;
   var xs = e ? (e.start - view.from) / width * w : 0, xe = e ? (e.end - view.from) / width * w : w;
   if (e) { g.fillStyle = f.colors.band; g.fillRect(Math.max(0, xs), 0, Math.min(w, xe) - Math.max(0, xs), h); } // the part to keep
-  g.fillStyle = f.colors.edge; g.globalAlpha = 0.5;
-  g.fillRect(0, Math.round(mid), w, Math.max(1, Math.round(f.ratio / 2))); // the zero line
-  g.globalAlpha = 1;
-  var source = sourceFor(f.src, view);
-  if (source.ready) {
-    var y = function (v) { return mid - dbHeight(v) * mid * 0.95; };
-    var draw = drawerFor(g, source, view, w, y, f.ratio);
+  var source = sourceFor(f.src, view), lanes = source.ready ? laneCount(source) : 1;
+  for (var ch = 0; ch < lanes; ch++) {
+    g.fillStyle = f.colors.edge; g.globalAlpha = 0.5;
+    g.fillRect(0, Math.round(h / lanes * (ch + 0.5)), w, Math.max(1, Math.round(f.ratio / 2))); // the zero line of the lane
+    g.globalAlpha = 1;
+    if (!source.ready) continue;
+    var draw = drawerFor(g, source, view, w, laneY(h, lanes, ch), f.ratio, ch);
     if (!e) draw(f.colors.wave);
     else { clipColumns(g, [[0, xs], [xe, w]], draw, f.colors.edge); clipColumns(g, [[xs, xe]], draw, f.colors.part); }
   }

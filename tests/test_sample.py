@@ -11,6 +11,7 @@ stdlib unittest. Run from the repo root:
 
 import datetime
 import json
+from array import array
 import os
 import shutil
 import sqlite3
@@ -621,12 +622,24 @@ class PeakTests(SampleTestCase):
         self.assertEqual(resp.mimetype, "application/octet-stream")
         per_second = int(resp.headers["X-Peaks-Per-Second"])
         self.assertEqual(per_second, library.PEAKS_PER_S)
+        self.assertEqual(resp.headers["X-Peaks-Channels"], "2")  # the loop is stereo: one pair for each channel
         data = resp.data
-        self.assertAlmostEqual(len(data) / 2, 1.0 * per_second, delta=2)  # the loop is 1 s long
+        self.assertAlmostEqual(len(data) / 4, 1.0 * per_second, delta=2)  # the loop is 1 s long
         signed = [b - 256 if b > 127 else b for b in data]
         # The fixture sine peaks at -21 dBFS (16-bit 2896, measured with astats): 11 of 128 in a signed byte.
         self.assertTrue(10 <= max(signed[1::2]) <= 12, max(signed[1::2]))
         self.assertTrue(-13 <= min(signed[0::2]) <= -10, min(signed[0::2]))
+
+    def test_each_channel_has_its_own_pair(self):
+        left_right = array("b", [1, -5, 3, 7, -2, 0, 4, 2])  # two bins of two stereo frames, interleaved L R
+        with unittest.mock.patch.object(library, "PEAKS_BIN", 2):
+            self.assertEqual(list(array("b", library.peak_pairs(left_right, 2))), [1, 3, -5, 7, -2, 4, 0, 2])
+            self.assertEqual(list(array("b", library.peak_pairs(array("b", [1, -5, 3, 7]), 1))), [-5, 1, 3, 7])
+
+    def test_a_mono_file_has_one_channel_of_peaks(self):
+        resp = self.http.get(f"/api/peaks/{self.id_of(RECORDING)}")
+        self.assertEqual(resp.headers["X-Peaks-Channels"], "1")
+        self.assertAlmostEqual(len(resp.data) / 2, 35 * library.PEAKS_PER_S, delta=2)
 
     def test_peaks_are_cached(self):
         loop_id = self.id_of(BASS_LOOP)
