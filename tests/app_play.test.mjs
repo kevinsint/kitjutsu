@@ -32,8 +32,42 @@ function player({ mode, edit = null, stop = null, playing = null, on = false }) 
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), playSample: (...args) => calls.push(args),
     scopePost: (message) => posts.push(message), performance: { timeOrigin: 0, now: () => 1000 },
   };
-  return { ...lift(APP, ['playFrom', 'parkHead', 'pauseVoice', 'togglePlay', 'seek'], scope), calls, posts, sample, state: scope.state };
+  return { ...lift(APP, ['playFrom', 'parkHead', 'pauseVoice', 'togglePlay', 'seek', 'soundEnded', 'playFromStart'], scope), calls, posts, sample, state: scope.state };
 }
+
+test('Space after the sound played to its end (loop off) plays it again from the start, not from an older stop', () => {
+  const p = player({ mode: 'off', stop: { id: 7, time: 6 } }); // paused at 6 before, then played on to the end
+  p.soundEnded();
+  p.togglePlay();
+  assert.deepEqual(p.calls, [[p.sample, 0, undefined]]);
+});
+
+test('Space after a part played to its end in the editor plays the part from its start', () => {
+  const p = player({ mode: 'off', edit: { start: 1, end: 5 }, stop: { id: 7, time: 3 } });
+  p.soundEnded();
+  p.togglePlay();
+  assert.deepEqual(p.calls, [[p.sample, 1, 5]]);
+});
+
+test('Shift+Space plays from the start while the sound plays', () => {
+  const p = player({ mode: 'off', on: true, playing: 6 });
+  p.playFromStart();
+  assert.deepEqual(p.calls, [[p.sample, 0, undefined]]);
+});
+
+test('Shift+Space plays from the start after a pause, and the pause ends', () => {
+  const p = player({ mode: 'off', stop: { id: 7, time: 6 } });
+  p.state.paused = true;
+  p.playFromStart();
+  assert.equal(p.state.paused, false);
+  assert.deepEqual(p.calls, [[p.sample, 0, undefined]]);
+});
+
+test('Shift+Space in a free loop in the editor starts at the start of the part', () => {
+  const p = player({ mode: 'free', edit: { start: 1, end: 5 }, stop: { id: 7, time: 3 } });
+  p.playFromStart();
+  assert.deepEqual(p.calls, [[p.sample, 1, 5, 0]]);
+});
 
 test('Space that pauses leaves the playhead on screen where the sound stopped', () => {
   const p = player({ mode: 'free', on: true, playing: 3.4 });

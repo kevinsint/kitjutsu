@@ -69,6 +69,7 @@ screen always shows the keys of the current view.
 |---|---|
 | Up / Down | Move and play |
 | Space | Pause, or play on from the playhead |
+| Shift+Space | Play from the start |
 | Left / Right, Shift+Left / Right | Scrub, jump 10 s |
 | Tab | Go between the library and the kit |
 | Enter | Put the sample in the kit, or take it out |

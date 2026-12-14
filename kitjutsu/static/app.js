@@ -295,7 +295,7 @@ function startVoice(ctx, buffer, from, to, fileBase, skip) { // from and to in t
   var at = ctx.currentTime + 0.01; // a moment ahead, so that the start time is known before the sound starts
   if (loop.mode === 'beat') source.start(at); else if (loop.mode === 'free') source.start(at, begin + skip); else source.start(at, begin, length);
   voice = { source: source, gain: gain };
-  source.onended = function () { if (voice && voice.source === source) voice = null; };
+  source.onended = function () { if (voice && voice.source === source) soundEnded(); }; // a stop or a newer sound has replaced voice already
   clock = { type: 'clock', epoch: audioEpoch(ctx, at), from: fileBase + begin, length: Math.min(length, period || length), period: period, skip: skip };
   scopePost(clock);
 }
@@ -310,14 +310,14 @@ function streamElement() {
     stopVoice();
     fail('The stream did not play', { message: (stream.el.error && stream.el.error.message) || 'the file could not be read', status: 1 });
   });
-  stream.el.addEventListener('ended', function () { if (stream.on && !stream.loop) { stopVoice(); render(); } });
+  stream.el.addEventListener('ended', function () { if (stream.on && !stream.loop) soundEnded(); });
   return stream.el;
 }
 function streamTick() { // keeps the end of a part and the loop, and tells the scope where the sound is
   var el = stream.el;
   if (!stream.on) return;
   if (stream.to !== null && el.currentTime >= stream.to) {
-    if (!stream.loop) { stopVoice(); render(); return; }
+    if (!stream.loop) { soundEnded(); return; }
     el.currentTime = stream.from;
   }
   // currentTime moves in steps in some browsers: a new anchor at each tick would pull the playhead back a little each time.
@@ -472,9 +472,9 @@ var LEGENDS = {
   pickList: ['type to make the list shorter', '[Left/Right] select', '[Enter] apply', '[Esc] cancel'],
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
-  edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
-  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
-  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
+  edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
+  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
+  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
   settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove a source folder', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
@@ -1694,6 +1694,17 @@ function pauseVoice() { // the sound stops, and the playhead stays on screen whe
   state.status = 'Paused. Press Space to play on.';
   render();
 }
+function soundEnded() { // the sound played to its end by itself: the next Space plays it from the start, not from an older stop
+  stopVoice();
+  lastStop = null;
+  render();
+}
+function playFromStart() { // Shift+Space: from the start of the sample (of the part in the editor), playing or paused
+  var s = currentSample();
+  if (!s) return;
+  state.paused = false;
+  playFrom(s, state.edit ? state.edit.start : 0);
+}
 function togglePlay() { // Space: pause, and play again from where the playhead stopped
   var s = currentSample();
   if (soundOn()) { pauseVoice(); return; }
@@ -1818,6 +1829,7 @@ function onKey(ev) {
   if (state.ask) { askKey(ev); return; }
   if (state.exportView) { exportKey(ev); return; }
   if (state.picker) { pickerKey(ev); return; }
+  if (ev.key === ' ' && ev.shiftKey && !mod && !ev.altKey && !state.folders) { ev.preventDefault(); playFromStart(); return; } // in the lists, the editor and the menus
   if (state.menu) { menuKey(ev); return; }
   if ((ev.key === 'Delete' || ev.key === 'Backspace') && mod && !state.edit && !state.folders) { ev.preventDefault(); askDeleteMarked(); return; }
   if ((ev.key === 'Delete' || ev.key === 'Backspace') && !state.edit && !state.folders) { ev.preventDefault(); toggleMark(); return; } // the delete key of a Mac sends Backspace
