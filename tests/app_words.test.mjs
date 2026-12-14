@@ -86,6 +86,6 @@ test('only Enter, Space or a letter key starts the app: a modifier alone does no
   assert.equal(startsApp({ key: 'a', metaKey: true }), false);
 });
 
-test('the keys of the library and the pack show how to leave the page', () => {
-  for (const side of ['lib:', 'set:']) assert.match(lineSource('  ' + side), /'\[Cmd\+L\] leave the page'/);
+test('the keys of the library and the pack show how to reach the address bar', () => {
+  for (const side of ['lib:', 'set:']) assert.match(lineSource('  ' + side), /'\[Cmd\+L\] address bar'/);
 });

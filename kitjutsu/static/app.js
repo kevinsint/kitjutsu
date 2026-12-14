@@ -470,8 +470,8 @@ var LEGENDS = {
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
   edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
-  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the pack', '[.] settings', '[Cmd+L] leave the page'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the pack', 'x = marked to delete', '? = a guess from the sound']],
-  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] leave the page'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['PACK', '[Enter] out of the pack', '[N] name the pack', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
+  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the pack', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the pack', 'x = marked to delete', '? = a guess from the sound']],
+  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['PACK', '[Enter] out of the pack', '[N] name the pack', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
   settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
@@ -566,7 +566,7 @@ function announce() { // the status first (what just happened), then where the c
     $('live').textContent = words;
   }, ANNOUNCE_MS);
 }
-function helpWords() { return legendItems().join(', ').replace(/[\[\]]/g, '') + '. Command and L, or Control and L, leaves the page.'; }
+function helpWords() { return legendItems().join(', ').replace(/[\[\]]/g, '') + '. Command and L, or Control and L, goes to the address bar: the keys then leave the app.'; }
 
 // ---------- the scope: a worker draws the waveform and the playhead (wave.js) ----------
 var scope = null;
@@ -1650,7 +1650,7 @@ function start() {
   $('startLayer').hidden = true;
   ensureAudio();
   $('stage').focus();
-  state.status = (samples.length ? (viewRestored ? 'Back where you left off.' : 'The keyboard is active. Press Down to hear the next sample.') : 'The keyboard is active. The library is still loading.') + ' Command+L or Control+L leaves the page.';
+  state.status = (samples.length ? (viewRestored ? 'Back where you left off.' : 'The keyboard is active. Press Down to hear the next sample.') : 'The keyboard is active. The library is still loading.') + ' Command+L or Control+L goes to the address bar.';
   var s = currentSample(); // the sound starts where it was when the user left
   if (s && lastStop && lastStop.id === s.id) playFrom(s, clamp(lastStop.time - baseOf(s), 0, Math.max(0, s.len - 0.05)));
   else playSample(s);
