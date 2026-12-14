@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "kitjutsu"
 dynamic = ["version"]
-description = "Listen to a sample library from the keyboard and build packs for the Elektron Digitakt and Digitakt II."
+description = "Listen to a sample library from the keyboard and build kits for the Elektron Digitakt and Digitakt II."
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

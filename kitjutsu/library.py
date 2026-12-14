@@ -534,7 +534,7 @@ def clean_part_request(body) -> tuple:
         raise ApiError(400, "start and end must be numbers of seconds")
     target = body.get("target", "pack")
     if target not in PART_TARGETS:
-        raise ApiError(400, "target must be pack (a part of the pack only) or folder (a new file beside the source)")
+        raise ApiError(400, "target must be pack (a part of the kit only) or folder (a new file beside the source)")
     return body["src"], float(start), float(end), target
 
 
@@ -576,12 +576,12 @@ def clean_set(body) -> dict:
         raise ApiError(400, f"format must be one of: {', '.join(FORMATS)}")
     names = body.get("names", {})
     if not isinstance(names, dict):
-        raise ApiError(400, "names must be an object: sample id -> name in the pack")
+        raise ApiError(400, "names must be an object: sample id -> name in the kit")
     for key, value in names.items():
         if not (key.isdigit() and int(key) in items):
             raise ApiError(400, f"names: {key[:20]} is not the id of a sample in the set")
         if not isinstance(value, str) or not PACK_NAME_RE.fullmatch(value):
-            raise ApiError(400, "A name in the pack is 1 to 32 characters: letters, digits, space, _ or -")
+            raise ApiError(400, "A name in the kit is 1 to 32 characters: letters, digits, space, _ or -")
     return {"name": body["name"], "items": items, "format": format_id, "names": dict(names)}
 
 

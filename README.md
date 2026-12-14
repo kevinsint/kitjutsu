@@ -3,12 +3,12 @@
 ![Kitjutsu](docs/screenshot.png)
 
 Kitjutsu lets you listen to a large sample library fast, from the keyboard, and
-build sample packs for the Elektron Digitakt and Digitakt II.
+build sample kits for the Elektron Digitakt and Digitakt II.
 
 - Move through the library and hear each sample at once. Scrub, loop to a tempo and add markers.
 - Tag and sort: instrument, style, key, energy and tags. Many come from the file names; you can correct them.
-- Cut a part of a long file, for the pack only or as a new file beside the original.
-- Build a pack, name its samples, and export it as 48 kHz, 16-bit WAV files:
+- Cut a part of a long file, for the kit only or as a new file beside the original.
+- Build a kit, name its samples, and export it as 48 kHz, 16-bit WAV files:
   stereo for the Digitakt II (up to 1024 samples, 400 MB), mono for the Digitakt (up to 127 samples, 64 MB).
 - Optional sound guesses: an instrument for a file whose name gives none (CLAP),
   and a tempo for a loop whose name gives none (Essentia).
@@ -52,7 +52,7 @@ folder, so the next time `kitjutsu` alone is enough.
 | Option | What it does |
 |---|---|
 | `LIBRARY` | The folder of your samples. The pack of a sample is its first folder under this one. |
-| `--export DIR` | Where packs are written. Default: `<library>/Kitjutsu Packs` (the scan skips it). |
+| `--export DIR` | Where kits are written. Default: `<library>/Kitjutsu Packs` (the scan skips it). |
 | `--data DIR` | Where the index, the cache and the settings are kept (see below). |
 | `--port 8867`, `--host 127.0.0.1` | Where the server listens. |
 | `--no-browser` | Do not open the page. |
@@ -67,8 +67,8 @@ screen always shows the keys of the current view.
 | Up / Down | Move and play |
 | Space | Pause, or play on from the playhead |
 | Left / Right, Shift+Left / Right | Scrub, jump 10 s |
-| Tab | Go between the library and the pack |
-| Enter | Put the sample in the pack, or take it out |
+| Tab | Go between the library and the kit |
+| Enter | Put the sample in the kit, or take it out |
 | Shift+I, S, K, E, T | Set the instrument, style, key, energy or tags |
 | S, U | Select a sample, deselect all |
 | Cmd+Enter | Open the editor to cut a part (or edit all the selected samples) |
@@ -77,8 +77,8 @@ screen always shows the keys of the current view.
 | F, D, . | Filters, folders, settings |
 | Delete, Cmd+Delete | Mark to delete, delete the marked files (to the Trash) |
 | Z | Undo |
-| R, N | In the pack: rename a sample, name the pack |
-| Cmd+E | Export the pack |
+| R, N | In the kit: rename a sample, name the kit |
+| Cmd+E | Export the kit |
 
 ## Accessibility
 
@@ -93,7 +93,7 @@ screen always shows the keys of the current view.
 - macOS: `~/Library/Application Support/Kitjutsu`
 - Linux: `$XDG_DATA_HOME/kitjutsu` (default `~/.local/share/kitjutsu`)
 
-It holds `index.sqlite` (your tags, edits, markers and the pack), a cache of
+It holds `index.sqlite` (your tags, edits, markers and the kit), a cache of
 waveforms and converted audio, and `settings.json` (the library and export folders).
 Your audio files stay where they are.
 

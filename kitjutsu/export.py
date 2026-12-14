@@ -67,7 +67,7 @@ def clean_request(body) -> dict:
     request = clean_set(body)
     limit = FORMATS[request["format"]]["max_items"]
     if not 1 <= len(request["items"]) <= limit:
-        raise ApiError(400, f"A {FORMATS[request['format']]['label']} pack holds 1 to {limit} samples")
+        raise ApiError(400, f"A {FORMATS[request['format']]['label']} kit holds 1 to {limit} samples")
     return request
 
 
@@ -114,7 +114,7 @@ def write_pack(items: list, names: list, export_root: Path, name: str, channels:
         os.rename(temp, export_root / name)
         moved = True
     except OSError as error:
-        raise ApiError(500, f"The pack could not be written ({type(error).__name__})") from error
+        raise ApiError(500, f"The kit could not be written ({type(error).__name__})") from error
     finally:
         if not moved:
             shutil.rmtree(temp, onexc=_log_cleanup_failure)
@@ -125,7 +125,7 @@ def export_pack(library: Library, body) -> dict:
     name, pack_format = request["name"], FORMATS[request["format"]]
     items = library.export_items(request["items"])
     if output_bytes(items, pack_format["channels"]) > pack_format["max_bytes"]:
-        raise ApiError(413, f"The pack would pass the {pack_format['max_bytes'] // 1_000_000} MB of the "
+        raise ApiError(413, f"The kit would pass the {pack_format['max_bytes'] // 1_000_000} MB of the "
                             f"{pack_format['label']}: remove some samples")
     names = file_names(items, request["names"])
     export_root = library.export_root

@@ -146,9 +146,9 @@ def prepare_trash(trash_dir: Path) -> Path:
 
 def parse_args(argv) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="kitjutsu", description="Listen to a sample library from the keyboard "
-                                     "and build packs for the Elektron Digitakt and Digitakt II.")
+                                     "and build kits for the Elektron Digitakt and Digitakt II.")
     parser.add_argument("library", nargs="?", help="the folder of your samples (saved for the next start)")
-    parser.add_argument("--export", help=f"where packs are written (default: <library>/{EXPORT_FOLDER_NAME})")
+    parser.add_argument("--export", help=f"where kits are written (default: <library>/{EXPORT_FOLDER_NAME})")
     parser.add_argument("--data", help="where the index, the cache and the settings live")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--host", default="127.0.0.1")

@@ -233,9 +233,9 @@ test('the key hints of the library name the two menus, not each filter', () => {
 
 test('the library shows only the keys of the list, the pack only the keys of the pack', () => {
   const lib = lineSource('  lib:'), set = lineSource('  set:');
-  assert.doesNotMatch(lib, /name the pack|Cmd\+E\]|rename/);
+  assert.doesNotMatch(lib, /name the kit|Cmd\+E\]|rename/);
   assert.doesNotMatch(set, /filters|sort|reject/);
-  assert.match(set, /'\[N\] name the pack'/);
+  assert.match(set, /'\[N\] name the kit'/);
   assert.match(set, /'\[Cmd\+E\] export'/);
 });
 

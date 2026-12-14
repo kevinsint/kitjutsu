@@ -470,8 +470,8 @@ var LEGENDS = {
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
   edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
-  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the pack', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the pack', 'x = marked to delete', '? = a guess from the sound']],
-  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the pack', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['PACK', '[Enter] out of the pack', '[N] name the pack', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
+  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
+  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
   settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
@@ -523,7 +523,7 @@ function sampleWords(s) {
   var parts = [packName(s.id) ? packName(s.id) + ', renamed from ' + s.name : s.name, s.inst + (s.instGuess ? ' (a guess)' : ''), s.key ? 'key ' + s.key + (s.keyGuess ? ' (a guess)' : '') : 'no key',
     s.bpm ? s.bpm + ' BPM' + (s.bpmGuess ? ' (a guess)' : '') : '',
     s.len.toFixed(2) + ' seconds', 'style ' + s.style, tagWords(s.tags), countWords(markersOf(s).length, 'marker', 'no markers'), 'folder ' + (s.dir || libraryName()),
-    s.energy == null ? 'energy not measured' : 'energy ' + s.energy + ' of 5', s.date ? 'changed ' + s.date : 'date not known', state.set.indexOf(s.id) !== -1 ? 'in the pack' : 'not in the pack', s.rejected ? 'marked to delete' : ''];
+    s.energy == null ? 'energy not measured' : 'energy ' + s.energy + ' of 5', s.date ? 'changed ' + s.date : 'date not known', state.set.indexOf(s.id) !== -1 ? 'in the kit' : 'not in the kit', s.rejected ? 'marked to delete' : ''];
   return parts.filter(Boolean).join(', ') + '.';
 }
 function tagWords(tags) { return tags.length ? 'tags ' + (tags.length > 1 ? tags.slice(0, -1).join(', ') + ' and ' + tags[tags.length - 1] : tags[0]) : 'no tags'; }
@@ -549,7 +549,7 @@ function viewWords() {
   if (state.menu) return menuWords();
   if (state.folders) return folderWords();
   if (state.edit) return editWords(state.edit, byId(state.edit.id));
-  if (state.side === 'set') return 'Pack ' + state.setName + ', ' + state.set.length + ' samples, ' + setMb().toFixed(1) + ' of ' + limitMb() + ' MB. ' + (state.set.length ? (state.setSel + 1) + ' of ' + state.set.length + ': ' + sampleWords(currentSample()) : '');
+  if (state.side === 'set') return 'Kit ' + state.setName + ', ' + state.set.length + ' samples, ' + setMb().toFixed(1) + ' of ' + limitMb() + ' MB. ' + (state.set.length ? (state.setSel + 1) + ' of ' + state.set.length + ': ' + sampleWords(currentSample()) : '');
   var shown = visible().length;
   return shown ? (state.sel + 1) + ' of ' + shown + ': ' + sampleWords(currentSample()) : emptyLibText().trim();
 }
@@ -662,7 +662,7 @@ function infoLines(s) { // every detail of the selected sample, the most useful 
   if (!s) return ['No sample selected.'];
   var slot = state.set.indexOf(s.id), src = s.cut ? fileOf(s) : null;
   return ['name    ' + s.name + (s.rejected ? '   (marked to delete)' : ''),
-    'pack    ' + (slot === -1 ? 'not in the pack' : 'slot ' + pad2(slot + 1) + (packName(s.id) ? ', renamed ' + packName(s.id) : '')),
+    'kit     ' + (slot === -1 ? 'not in the kit' : 'slot ' + pad2(slot + 1) + (packName(s.id) ? ', renamed ' + packName(s.id) : '')),
     'folder  ' + (s.dir || libraryName()),
     'kind    ' + (s.cut ? 'cut of ' + (src ? src.name : 'a removed file') + ', ' + s.cut.start.toFixed(3) + ' to ' + s.cut.end.toFixed(3) + ' s' : s.kind + (s.bpm ? ', ' + bpmText(s) : '')),
     'inst    ' + instText(s) + (s.instGuess ? ' (a guess)' : '') + '    key ' + keyText(s) + (s.keyGuess ? ' (a guess)' : ''),
@@ -684,11 +684,11 @@ function setCells(w, rows) {
   state.setSel = clamp(state.setSel, 0, Math.max(0, state.set.length - 1));
   var nameW = w - 30; // the marks, the slot, the instrument, the length and the space before the frame
   var page = Math.floor(state.setSel / rows);
-  var cells = [span('d', cell(' folder: ' + exportFolder() + '/' + state.setName + '/', w)), span('h', cell('  ## ' + '  ' + fit('INST', 8) + ' ' + fit('NAME IN THE PACK', nameW) + ' LEN', w))];
+  var cells = [span('d', cell(' folder: ' + exportFolder() + '/' + state.setName + '/', w)), span('h', cell('  ## ' + '  ' + fit('INST', 8) + ' ' + fit('NAME IN THE KIT', nameW) + ' LEN', w))];
   for (var i = 0; i < rows; i++) {
     var index = page * rows + i;
     var s = index < state.set.length ? byId(state.set[index]) : null;
-    if (!s) { cells.push(i === 0 && !state.set.length ? span('d', cell(' The pack is empty. Press Enter on a sample.', w)) : cell('', w)); continue; }
+    if (!s) { cells.push(i === 0 && !state.set.length ? span('d', cell(' The kit is empty. Press Enter on a sample.', w)) : cell('', w)); continue; }
     var selected = index === state.setSel, flag = s.rejected ? 'x' : packName(s.id) ? 'R' : s.cut ? 'C' : ' ';
     var text = cell((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + lengthText(s.len), w);
     cells.push(selected ? strike(s, span(state.side === 'set' ? 'on' : 'cur', text)) : s.rejected ? span('gone', text) : esc(text));
@@ -718,7 +718,7 @@ function mainLines() {
   var menuSide = state.menu ? state.side : ''; // a menu takes the place of the list it opens on
   var lib = menuSide === 'lib' ? menuCells(Lw, rows) : state.folders ? folderCells(Lw, rows) : libCells(Lw, rows);
   var set = menuSide === 'set' ? menuCells(Rw, rows) : infoRows ? setCells(Rw, rows - infoRows - 1).concat(infoCells(Rw, infoRows)) : setCells(Rw, rows);
-  var setTitle = menuSide === 'set' ? menuTitle() : 'PACK ' + state.setName + ' -- ' + state.set.length + ' samples -- ' + setMb().toFixed(2) + ' of ' + limitMb() + ' MB';
+  var setTitle = menuSide === 'set' ? menuTitle() : 'KIT ' + state.setName + ' -- ' + state.set.length + ' samples -- ' + setMb().toFixed(2) + ' of ' + limitMb() + ' MB';
   var out = [titleLine(W)];
   if (wide) {
     out.push(span('f', '╔') + ruleHtml(libTitle(rows), Lw, state.side === 'lib') + span('f', '╦') + ruleHtml(setTitle, Rw, state.side === 'set') + span('f', '╗'));
@@ -878,7 +878,7 @@ function menuLines() { // the lines of the open menu, as plain text: one per ite
 function menuCells(w, rows) { // the same number of cells as the list it replaces: a hint line, a free line, then the rows
   if (state.menuPick) return menuPickCells(w, rows);
   var lines = menuLines();
-  var cells = [span('d', fit({ filters: ' A blank value means no filter.', settings: ' The settings are saved with the pack.', bulk: ' A value goes to each selected sample.' }[state.menu], w)), fit('', w)];
+  var cells = [span('d', fit({ filters: ' A blank value means no filter.', settings: ' The settings are saved with the kit.', bulk: ' A value goes to each selected sample.' }[state.menu], w)), fit('', w)];
   for (var i = 0; i < rows; i++) {
     var text = lines[i] !== undefined ? cell((i === state.menuSel ? '>' : ' ') + lines[i], w) : cell('', w);
     cells.push(i === state.menuSel ? span('on', text) : keysHtml(text));
@@ -1078,7 +1078,7 @@ function applyBulk(key, value) { // one sample after the other; a sample that th
 
 // ---------- picker: one line that filters a field, sets a field or takes words ----------
 var NEW_VALUE_RE = /^[a-z0-9 _-]{1,24}$/; // a new tag or instrument: the words the server takes
-var TEXT_LABELS = { n: ' NAME OF THE PACK: ', '/': ' WORDS IN THE NAME: ', r: ' NAME IN THE PACK (empty = the file name): ' };
+var TEXT_LABELS = { n: ' NAME OF THE KIT: ', '/': ' WORDS IN THE NAME: ', r: ' NAME IN THE KIT (empty = the file name): ' };
 function pickerOptions(p) { // p: the one-line picker, or a value list of a menu
   p = p || state.picker;
   var field = FIELDS[p.field];
@@ -1161,7 +1161,7 @@ function applyText(p) { // returns false when the words are refused
   if (p.field === 'm') { addMarker(words); return true; }
   if (!/^[A-Za-z0-9 _-]{1,40}$/.test(words)) { p.error = 'Use letters, digits, spaces, - and _ only. 40 characters maximum.'; return false; }
   state.setName = words;
-  state.status = 'The pack is named ' + words + '. The export goes to ' + exportFolder() + '/' + words + '/.';
+  state.status = 'The kit is named ' + words + '. The export goes to ' + exportFolder() + '/' + words + '/.';
   saveSetSoon();
   return true;
 }
@@ -1212,7 +1212,7 @@ function saveSetSoon() {
     var names = {};
     state.set.forEach(function (id) { if (packName(id)) names[String(id)] = packName(id); });
     state.names = names;
-    api('PUT', 'api/set', { name: state.setName, items: state.set, format: state.format, names: names }).catch(function (err) { fail('The pack was not saved', err); });
+    api('PUT', 'api/set', { name: state.setName, items: state.set, format: state.format, names: names }).catch(function (err) { fail('The kit was not saved', err); });
   }, SET_SAVE_MS);
 }
 function takeOut(id, at) { // removes one item from the pack; Z puts it back with its name in the pack
@@ -1220,15 +1220,15 @@ function takeOut(id, at) { // removes one item from the pack; Z puts it back wit
   state.set.splice(at, 1);
   state.undo.push({ type: 'remove', id: id, index: at, name: packName(id) });
   delete state.names[String(id)];
-  state.status = 'Removed from the pack: ' + (s ? s.name : 'the sample') + '. Press Z to put it back.';
+  state.status = 'Removed from the kit: ' + (s ? s.name : 'the sample') + '. Press Z to put it back.';
   saveSetSoon();
 }
 function confirmTakeOut(id, at, after) { // a renamed item or a cut asks first: the work on it would go with it
   if (!isChanged(id)) { takeOut(id, at); after(); return; }
   var what = packName(id) ? 'renamed ' + packName(id) : 'the cut ' + byId(id).name;
-  ask('Remove ' + what + ' from the pack? [Y] remove  [N] keep', 'Remove ' + what + ' from the pack? Press Y to remove, N to keep. Escape cancels.', ['[Y] remove', '[N] keep'], {
+  ask('Remove ' + what + ' from the kit? [Y] remove  [N] keep', 'Remove ' + what + ' from the kit? Press Y to remove, N to keep. Escape cancels.', ['[Y] remove', '[N] keep'], {
     y: function () { takeOut(id, at); after(); },
-    n: function () { state.status = 'Kept in the pack.'; render(); }
+    n: function () { state.status = 'Kept in the kit.'; render(); }
   });
 }
 function addToSet() {
@@ -1238,7 +1238,7 @@ function addToSet() {
   if (at !== -1) { confirmTakeOut(s.id, at, render); return; } // Enter again takes the sample out of the pack
   state.set.push(s.id);
   state.undo.push({ type: 'add', id: s.id });
-  state.status = 'Added to the pack: ' + s.name + '.';
+  state.status = 'Added to the kit: ' + s.name + '.';
   saveSetSoon();
   render();
 }
@@ -1249,10 +1249,10 @@ function removeFromSet() {
 function renameInPack(words, p) { // only the exported file gets the name: the original file keeps its own
   var s = currentSample();
   if (words && !PACK_NAME.test(words)) { p.error = 'Use letters, digits, spaces, - and _ only. 32 characters maximum.'; return false; }
-  if (state.set.indexOf(s.id) === -1) { p.error = 'Add the sample to the pack first.'; return false; }
+  if (state.set.indexOf(s.id) === -1) { p.error = 'Add the sample to the kit first.'; return false; }
   state.undo.push({ type: 'rename', id: s.id, name: packName(s.id) });
   if (words) state.names[String(s.id)] = words; else delete state.names[String(s.id)];
-  state.status = words ? 'In the pack, ' + s.name + ' is now ' + words + '. The original file keeps its name.' : 'The pack uses the file name again: ' + s.name + '.';
+  state.status = words ? 'In the kit, ' + s.name + ' is now ' + words + '. The original file keeps its name.' : 'The kit uses the file name again: ' + s.name + '.';
   saveSetSoon();
   return true;
 }
@@ -1271,7 +1271,7 @@ function switchFormat() { // F in the export screen: the next format
 function setFormat(id) {
   state.format = id;
   var f = packFormat(), over = setMb() > limitMb() || state.set.length > f.max_items;
-  state.status = 'Export format: ' + formatText() + ', ' + limitMb() + ' MB and ' + f.max_items + ' samples for each project.' + (over ? ' The pack is too big for it now.' : '');
+  state.status = 'Export format: ' + formatText() + ', ' + limitMb() + ' MB and ' + f.max_items + ' samples for each project.' + (over ? ' The kit is too big for it now.' : '');
   saveSetSoon();
   render();
 }
@@ -1364,7 +1364,7 @@ function switchSide(side) {
 
 // ---------- export: the server writes the folder ----------
 function openExport() {
-  if (!state.set.length) { state.status = 'The pack is empty. There is nothing to export.'; render(); return; }
+  if (!state.set.length) { state.status = 'The kit is empty. There is nothing to export.'; render(); return; }
   state.exportView = { result: null };
   state.status = '';
   render();
@@ -1436,7 +1436,7 @@ function sendCut(target) { // pack: a part that exists only in the pack; folder:
   api('POST', 'api/parts', { src: origin, start: offset + e.start, end: offset + e.end, target: target }).then(function (row) {
     state.savingPart = false;
     var saved = addSaved(row, target === 'folder' ? 'add' : 'part');
-    state.status = target === 'folder' ? 'Wrote ' + saved.name + ' in ' + (saved.dir || libraryName()) + ' and added it to the pack.' : 'Saved ' + saved.name + ' in the pack only.';
+    state.status = target === 'folder' ? 'Wrote ' + saved.name + ' in ' + (saved.dir || libraryName()) + ' and added it to the kit.' : 'Saved ' + saved.name + ' in the kit only.';
     nextCut(e, s);
     render();
   }).catch(function (err) { fail(target === 'folder' ? 'The file was not written' : 'The part was not saved', err); });
@@ -1445,13 +1445,13 @@ function savePart() {
   var e = state.edit, s = byId(e.id);
   if (e.start <= 0 && e.end >= s.len) { // the full sample: no new file is necessary
     if (state.set.indexOf(s.id) === -1) { state.set.push(s.id); state.undo.push({ type: 'add', id: s.id }); saveSetSoon(); }
-    state.status = 'The full sample is in the pack: ' + s.name + '.';
+    state.status = 'The full sample is in the kit: ' + s.name + '.';
     render(); return;
   }
   if (state.savingPart) return; // one part at a time: the next cut starts where this one ends
-  ask('Save the part: [P] in the pack only, or [F] as a new file in ' + (s.dir || libraryName()) + ' (the original stays as it is)',
-    'Save the part. Press P to keep it in the pack only, or F to write a new file in ' + (s.dir || libraryName()) + '. The original stays as it is. Escape cancels.',
-    ['[P] in the pack only', '[F] new file in the folder'], { p: function () { sendCut('pack'); }, f: function () { sendCut('folder'); } });
+  ask('Save the part: [K] in the kit only, or [F] as a new file in ' + (s.dir || libraryName()) + ' (the original stays as it is)',
+    'Save the part. Press K to keep it in the kit only, or F to write a new file in ' + (s.dir || libraryName()) + '. The original stays as it is. Escape cancels.',
+    ['[K] in the kit only', '[F] new file in the folder'], { k: function () { sendCut('pack'); }, f: function () { sendCut('folder'); } });
 }
 function zoomEdit(e, len, factor, anchor) { // factor 2 shows half of the time; the anchor stays in the middle
   var width = clamp((e.view.to - e.view.from) / factor, Math.min(0.02, len), len);

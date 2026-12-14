@@ -163,6 +163,6 @@ test('Enter in the pack takes the sample out of it; Backspace no longer removes 
   assert.match(blockSource('var SET_KEYS = {'), /Enter: removeFromSet/);
   assert.doesNotMatch(blockSource('var SET_KEYS = {'), /Backspace/);
   assert.doesNotMatch(blockSource('var LIB_KEYS = {'), /Backspace/);
-  assert.match(lineSource('  set:'), /'\[Enter\] out of the pack'/);
+  assert.match(lineSource('  set:'), /'\[Enter\] out of the kit'/);
   assert.doesNotMatch(lineSource('  set:'), /\[Backspace\]/);
 });
