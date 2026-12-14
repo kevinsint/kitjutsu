@@ -613,9 +613,9 @@ function detailText() {
   var kind = s.cut ? 'part of ' + (byId(s.cut.src) ? byId(s.cut.src).name : 'a removed file') : s.kind + (s.bpm ? ' ' + bpmText(s) : '');
   return ['folder: ' + (s.dir || libraryName()), kind, 'style: ' + s.style, 'key: ' + (s.key ? keyText(s) + (s.keyGuess ? ' (a guess)' : '') : 'none'), 'tags: ' + (s.tags.join(', ') || 'none')].join(' │ ');
 }
-function libColumns(w) { // 16 = the 4 marks, the instrument and the space before the frame
+function libColumns(w) { // 17 = the 4 marks and their space, the instrument and the space before the frame
   return { date: w >= 80, key: w >= 70, len: w >= 62, energy: w >= 47,
-    name: w - 16 - (w >= 80 ? 11 : 0) - (w >= 70 ? 6 : 0) - (w >= 62 ? 13 : 0) - (w >= 47 ? 9 : 0) };
+    name: w - 17 - (w >= 80 ? 11 : 0) - (w >= 70 ? 6 : 0) - (w >= 62 ? 13 : 0) - (w >= 47 ? 9 : 0) };
 }
 function libText(c, name, inst, key, len, energy, date) {
   return fit(name, c.name) + ' ' + fit(inst, 10) + (c.key ? ' ' + fit(key, 5) : '') + (c.len ? ' ' + fit(len, 12) : '') + (c.energy ? ' ' + fit(energy, 8) : '') + (c.date ? ' ' + fit(date, 10) : '');
@@ -625,10 +625,11 @@ function lengthText(len) { // hh:mm:ss.mmm, from whole milliseconds so that 59.9
   return pad2(Math.floor(sec / 3600)) + ':' + pad2(Math.floor(sec / 60) % 60) + ':' + pad2(sec % 60) + '.' + String(ms % 1000).padStart(3, '0');
 }
 function libCell(s, selected, c, w) {
-  var prefix = (selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + (state.set.indexOf(s.id) !== -1 ? '*' : ' ') + (s.rejected ? 'x' : ' ');
+  var prefix = (selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + (state.set.indexOf(s.id) !== -1 ? '*' : ' ') + (s.rejected ? 'x' : ' ') + ' ';
   var text = cell(prefix + libText(c, s.name, instText(s), keyText(s), lengthText(s.len), energyBar(s.energy), s.date || ''), w);
-  return selected ? span(state.side === 'lib' ? 'on' : 'cur', text) : s.rejected ? span('gone', text) : esc(text);
+  return selected ? strike(s, span(state.side === 'lib' ? 'on' : 'cur', text)) : s.rejected ? span('gone', text) : esc(text);
 }
+function strike(s, html) { return s.rejected ? '<span class="strike">' + html + '</span>' : html; } // a marked row keeps its line through when selected
 function emptyLibText() {
   if (!samples.length) return state.index && state.index.indexing ? ' The scan is running. The samples come in a moment.' : ' No sample in the library yet.';
   return ' No sample matches. Press F to change the filters.';
@@ -641,7 +642,7 @@ function libCells(w, rows) {
   state.sel = clamp(state.sel, 0, Math.max(0, list.length - 1));
   var page = Math.floor(state.sel / rows);
   var filters = state.filters.map(filterText).join('  ');
-  var cells = [span('d', cell(' filters: ' + (filters || 'none  (press F)'), w)), span('h', cell('    ' + libText(c, sortHead(1, 'NAME'), sortHead(2, 'INST'), sortHead(3, 'KEY'), sortHead(4, 'LEN'), sortHead(5, 'ENERGY'), sortHead(6, 'DATE')), w))];
+  var cells = [span('d', cell(' filters: ' + (filters || 'none  (press F)'), w)), span('h', cell('     ' + libText(c, sortHead(1, 'NAME'), sortHead(2, 'INST'), sortHead(3, 'KEY'), sortHead(4, 'LEN'), sortHead(5, 'ENERGY'), sortHead(6, 'DATE')), w))];
   for (var i = 0; i < rows; i++) {
     var s = list[page * rows + i];
     if (s) cells.push(libCell(s, page * rows + i === state.sel, c, w));
@@ -690,7 +691,7 @@ function setCells(w, rows) {
     if (!s) { cells.push(i === 0 && !state.set.length ? span('d', cell(' The pack is empty. Press Enter on a sample.', w)) : cell('', w)); continue; }
     var selected = index === state.setSel, flag = s.rejected ? 'x' : packName(s.id) ? 'R' : s.cut ? 'C' : ' ';
     var text = cell((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + lengthText(s.len), w);
-    cells.push(selected ? span(state.side === 'set' ? 'on' : 'cur', text) : s.rejected ? span('gone', text) : esc(text));
+    cells.push(selected ? strike(s, span(state.side === 'set' ? 'on' : 'cur', text)) : s.rejected ? span('gone', text) : esc(text));
   }
   return cells;
 }

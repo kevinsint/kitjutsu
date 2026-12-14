@@ -23,7 +23,7 @@ function lift(names, scope = {}) {
   return new Function(...Object.keys(scope), body)(...Object.values(scope));
 }
 
-const NAMES = ['esc', 'span', 'pad2', 'fit', 'cell', 'energyBar', 'keyText', 'instText', 'stem', 'lengthText', 'libColumns', 'libText', 'libCell', 'libCells', 'setCells', 'sortHead', 'packName'];
+const NAMES = ['esc', 'span', 'pad2', 'fit', 'cell', 'energyBar', 'keyText', 'instText', 'stem', 'lengthText', 'libColumns', 'libText', 'strike', 'libCell', 'libCells', 'setCells', 'sortHead', 'packName'];
 const FULL = { id: 1, name: 'KICK_deep_and_long_name_of_a_sample.wav', inst: 'kick', key: 'Cm', len: 3725.4567, energy: 3, date: '2026-12-01', rejected: false };
 const BARE = { id: 2, name: 'x.wav', inst: 'perc', key: '', len: 0.25, energy: null, date: '', rejected: false };
 function page() {
@@ -84,4 +84,21 @@ test('the edit menu says "none" for a blank value, and the screen stays blank', 
   assert.equal(menuWords(), 'Edit 2 selected samples. Energy none.');
   state.menuSel = 1;
   assert.equal(menuWords(), 'Edit 2 selected samples. Remove a tag.');
+});
+
+test('a space parts the x from the name, and a marked row stays struck through when it is selected', () => {
+  const p = page();
+  const marked = { ...BARE, rejected: true };
+  const c = p.libColumns(120);
+  assert.match(plain(p.libCell(marked, false, c, 120)), /^  \*x x\.wav /);
+  const head = plain(p.libCells(120, 1)[1]);
+  assert.equal(head.indexOf('NAME'), plain(p.libCell(FULL, false, c, 120)).indexOf('KICK')); // the head stays over the names
+  for (const side of ['lib', 'set']) {
+    p.state.side = side;
+    assert.match(p.libCell(marked, true, c, 120), /class="strike"/);
+    assert.doesNotMatch(p.libCell(BARE, true, c, 120), /class="strike"/);
+  }
+  p.state.side = 'set'; p.state.set = [2]; p.state.setSel = 0;
+  const saved = BARE.rejected; BARE.rejected = true;
+  try { assert.match(p.setCells(120, 1)[2], /class="strike"/); } finally { BARE.rejected = saved; }
 });
