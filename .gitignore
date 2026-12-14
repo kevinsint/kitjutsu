@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.sqlite*
+dist/
+build/
+*.egg-info/
+
+# Audio and model weights stay out of the repository.
+*.wav
+*.aif
+*.aiff
+*.flac
+*.mp3
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx

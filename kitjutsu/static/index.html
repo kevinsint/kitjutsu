@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitjutsu: sample library</title>
+<link rel="icon" href="data:,"> <!-- no icon file: this stops a 404 on each load -->
+<style>
+  /* Layout: one text screen that fills the window and never scrolls. Every line is one line of characters, as in a terminal. */
+  /* Look: an old BBS screen. One dark look by choice.
+     Pink #F230AE is the accent; it takes dark ink, as white on it is only 3.6:1. Cyan #5adee6 marks a layer. */
+  :root {
+    color-scheme: dark;
+    --bg: #111417; --fg: #e8eaec; --muted: #a3adb6; --line: #333b43; --surface: #1a1e22; --accent: #f230ae;
+    --dev-edge: #7d858e; --dev-text: #dfe3e7; --lit: #f230ae; --layer: #5adee6; --ink: #15191d; --band: #3a2232;
+    /* One system font for letters, frames and blocks: a web font has no block characters, and a mix of two fonts opens gaps. */
+    --font-mono: Menlo, "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; } /* author display rules must not show a hidden layer */
+  html { font-size: 100%; height: 100%; }
+  body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--dev-text); }
+  .wrap { height: 100%; display: flex; flex-direction: column; padding: 8px 16px; }
+  #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #screen, #probe { margin: 0; font: 400 1rem/normal var(--font-mono); white-space: pre; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; font-variant-numeric: tabular-nums; }
+  #probe { position: absolute; visibility: hidden; }
+  /* The screen holds the keyboard focus: a cyan frame (11.5:1) shows it, and goes when the keys no longer reach it.
+     No dimming: text at reduced opacity falls below 4.5:1. */
+  #stage:focus { outline: 2px solid var(--layer); outline-offset: -2px; }
+  /* The waveform is a real graph, drawn above the lines that the text screen keeps empty for it. */
+  /* A worker draws both canvases: the waveform, and the playhead above it (wave.js). */
+  #wave, #head { position: absolute; pointer-events: none; }
+  .on { background: var(--lit); color: var(--ink); font-weight: 700; }
+  .cur { background: var(--line); color: var(--fg); }
+  .gone { color: var(--muted); text-decoration: line-through; } /* marked to delete: the x in the row says it too */
+  .d { color: var(--muted); }
+  .f { color: var(--dev-edge); }
+  .a { color: var(--accent); font-weight: 700; }
+  .t { background: var(--lit); color: var(--ink); font-weight: 700; }
+  .h { color: var(--layer); }
+  .k { color: var(--layer); }
+  /* Menlo has no bold box-drawing characters: a bold one comes from another font, narrower, and the frame goes out of line. */
+  .nb { font-weight: 400; }
+  .s { color: var(--fg); font-weight: 700; }
+  #startLayer { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 72%, transparent); }
+  #start { font: 700 1.125rem var(--font-mono); min-height: 3rem; padding: 0 1.5rem; border-radius: 0.375rem; cursor: pointer; background: var(--lit); color: var(--ink); border: 2px solid var(--ink); }
+  #start:focus-visible { outline: 3px solid var(--layer); outline-offset: 3px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1 class="sr">Kitjutsu</h1>
+  <div id="stage" tabindex="-1" role="application" aria-label="Kitjutsu sample library, keyboard screen" aria-describedby="help">
+    <span id="probe" aria-hidden="true">MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM</span>
+    <pre id="screen" aria-hidden="true"></pre>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <canvas id="head" aria-hidden="true"></canvas>
+    <div id="startLayer"><button id="start" type="button">Start, then use the keyboard</button></div>
+  </div>
+  <p id="help" class="sr"></p>
+  <p id="live" class="sr" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="static/app.js"></script>
+</body>
+</html>
