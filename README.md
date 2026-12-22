@@ -68,6 +68,7 @@ screen always shows the keys of the current view.
 | Key | Action |
 |---|---|
 | Up / Down | Move and play |
+| Page Up / Page Down, or Alt+Left / Right | The page before or after. On a keyboard with no Page keys: Fn+Up / Fn+Down |
 | Space | Pause, or play on from the playhead |
 | Shift+Space | Play from the start |
 | Left / Right, Shift+Left / Right | Scrub, jump 10 s |

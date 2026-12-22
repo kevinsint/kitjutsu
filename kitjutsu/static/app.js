@@ -473,8 +473,8 @@ var LEGENDS = {
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
   edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
-  lib: [['MOVE', '[Up/Down] move and play', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
-  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
+  lib: [['MOVE', '[Up/Down] move and play', '[Page Up/Down] page', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
+  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Page Up/Down] page', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
   settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove a source folder', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
@@ -1745,7 +1745,7 @@ function scrubKey(ev, k) { // the library and the pack: Left/Right scrub, with S
   seek((k === 'ArrowLeft' ? -1 : 1) * (ev.shiftKey ? JUMP_S : scrubStep(currentSample())));
   return true;
 }
-function pageMove(dir) { // Alt+Left/Right: the page before or after, in the library or in the pack
+function pageMove(dir) { // Page Up/Down or Alt+Left/Right: the page before or after, in the library or in the pack
   if (state.side === 'lib') moveLib(dir * state.pageSize); else moveSet(dir * state.setPageSize, false);
 }
 function libKey(ev) {
@@ -1845,6 +1845,9 @@ function onKey(ev) {
     var dir = ev.key === 'ArrowLeft' ? -1 : 1;
     if (state.edit) seek(dir * JUMP_S); else pageMove(dir);
     return;
+  }
+  if (!mod && !ev.altKey && !state.edit && !state.folders && (ev.key === 'PageUp' || ev.key === 'PageDown')) { // Fn+Up and Fn+Down send these on a keyboard with no such keys
+    ev.preventDefault(); pageMove(ev.key === 'PageUp' ? -1 : 1); return;
   }
   if (mod || (ev.altKey && !state.edit)) return; // Alt and Up or Down is the zoom of the editor
   if (!ev.altKey && !state.folders && loopKey(ev)) { ev.preventDefault(); return; }
