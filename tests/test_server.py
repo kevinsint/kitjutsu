@@ -88,6 +88,42 @@ class OriginGuardTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
 
 
+class HostGuardTest(unittest.TestCase):
+    """A page of another site can point its own name at 127.0.0.1 (DNS rebinding): its requests name that host."""
+
+    def setUp(self):
+        self.http = make_test_app().test_client()
+
+    def test_a_read_addressed_to_another_host_is_403(self):
+        resp = self.http.get("/api/where", headers={"Host": f"evil.example:{PORT}"})
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("127.0.0.1", resp.get_json()["error"])
+
+    def test_a_write_addressed_to_another_host_is_403_whatever_it_forwards(self):
+        resp = self.http.post("/api/write", headers={
+            "Host": f"evil.example:{PORT}", "Origin": f"http://evil.example:{PORT}",
+            "X-Forwarded-Host": f"evil.example:{PORT}"})
+        self.assertEqual(resp.status_code, 403)
+
+    def test_a_forwarded_host_does_not_stand_in_for_the_host(self):
+        resp = self.http.get("/api/where", headers={"Host": f"evil.example:{PORT}", "X-Forwarded-Host": "localhost"})
+        self.assertEqual(resp.status_code, 403)
+
+    def test_a_request_with_no_host_is_403(self):
+        resp = self.http.get("/api/where", environ_overrides={"HTTP_HOST": ""})
+        self.assertEqual(resp.status_code, 403)
+
+    def test_each_loopback_name_passes(self):
+        for host in (f"127.0.0.1:{PORT}", f"localhost:{PORT}", f"LOCALHOST:{PORT}", f"[::1]:{PORT}", "localhost"):
+            with self.subTest(host=host):
+                self.assertEqual(self.http.get("/api/where", headers={"Host": host}).status_code, 200)
+
+    def test_a_proxy_on_this_computer_passes_with_its_front_door_host(self):
+        resp = self.http.post("/api/write", headers={
+            "Host": f"127.0.0.1:{PORT}", "Origin": "https://proxy.example", "X-Forwarded-Host": "proxy.example"})
+        self.assertEqual(resp.status_code, 200)
+
+
 class ProxyTest(unittest.TestCase):
     def test_urls_carry_the_proxy_prefix_and_scheme(self):
         resp = make_test_app().test_client().get("/api/where", headers={

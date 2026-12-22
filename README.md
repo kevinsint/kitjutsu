@@ -57,7 +57,7 @@ back with their edits when you add it again. Kitjutsu remembers the folders.
 | `FOLDER ...` | Source folders to add, as the settings menu does. The pack of a sample is its first folder under its source folder. |
 | `--export DIR` | Where kits are written. Inside a source folder is fine: the scan skips it. |
 | `--data DIR` | Where the index, the cache and the settings are kept (see below). |
-| `--port 8867`, `--host 127.0.0.1` | Where the server listens. |
+| `--port 8867`, `--host 127.0.0.1` | Where the server listens. Kitjutsu answers only a request addressed to `127.0.0.1` or `localhost`, so that no other website can reach it; from another computer, put a reverse proxy on this one. |
 | `--no-browser` | Do not open the page. |
 
 ## Keys

@@ -1,9 +1,10 @@
-"""The web server around the app: health, origin guard, logs with no path, and the start.
+"""The web server around the app: health, host and origin guards, logs with no path, and the start.
 
 `create_app` wires GET /api/health (the idle seconds, for an idle supervisor that
 stops the app), ProxyFix (for a reverse proxy in front of it), a 403 on each
-cross-site write (CSRF), and logs that hold no request path, query or exception
-message (they can hold the paths of the user's files). `serve` starts the server.
+request addressed to another host name (DNS rebinding), a 403 on each cross-site
+write (CSRF), and logs that hold no request path, query or exception message
+(they can hold the paths of the user's files). `serve` starts the server.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 DEFAULT_PORTS = {"http": "80", "https": "443"}
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
+WRONG_HOST_BODY = b'{"error": "Kitjutsu answers only at 127.0.0.1 or localhost"}\n'
 
 
 class StackOnlyFormatter(logging.Formatter):
@@ -67,6 +69,28 @@ def origin_allowed(port: int) -> bool:
     return False
 
 
+class LoopbackHostGuard:
+    """WSGI layer: 403 on each request whose Host is not a loopback name.
+
+    A page of another site can point its own name at 127.0.0.1 (DNS rebinding); the
+    browser then takes its requests to the app as same-origin, reads included. Such a
+    request still names that site in Host. A reverse proxy on this computer reaches
+    the app at loopback, so it passes. This layer is outside ProxyFix: it reads the
+    Host of the connection, never a forwarded one.
+    """
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        hostname, _ = split_host_port(environ.get("HTTP_HOST", ""))
+        if hostname in LOOPBACK_HOSTS:
+            return self.wsgi_app(environ, start_response)
+        start_response("403 Forbidden", [("Content-Type", "application/json"),
+                                         ("Content-Length", str(len(WRONG_HOST_BODY)))])
+        return [WRONG_HOST_BODY]
+
+
 def install_health(app: Flask) -> None:
     app.config["KITJUTSU_LAST_REQUEST_TIME"] = time.time()
 
@@ -105,7 +129,7 @@ def create_app(name: str, *, port: int, static_folder: str | None = None) -> Fla
     app.config["KITJUTSU_PORT"] = port
     # A reverse proxy may forward X-Forwarded-Prefix, -Proto and -Host: url_for and
     # redirects then carry them. With no such header (a direct visit) it does nothing.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+    app.wsgi_app = LoopbackHostGuard(ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1))
     install_health(app)
     install_logs(app)
     install_origin_guard(app)
