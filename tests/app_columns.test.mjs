@@ -102,3 +102,40 @@ test('a space parts the x from the name, and a marked row stays struck through w
   const saved = BARE.rejected; BARE.rejected = true;
   try { assert.match(p.setCells(120, 1)[2], /class="strike"/); } finally { BARE.rejected = saved; }
 });
+
+test('a kit row keeps its slot number, then the name, then the instrument, each under its head', () => {
+  const p = page();
+  const [, head, row] = p.setCells(120, 3).map(plain);
+  assert.match(head, /^ {2}## /);
+  assert.match(row, /^> 01 {3}KICK_deep_and_long_name_of_a_sample +KICK +01:02:05\.457 $/);
+  assert.ok(head.indexOf('NAME IN THE KIT') < head.indexOf('INST') && head.indexOf('INST') < head.indexOf('LEN'), head);
+  assert.equal(head.indexOf('NAME IN THE KIT'), row.indexOf('KICK_deep'));
+  assert.equal(head.indexOf('INST'), row.lastIndexOf('KICK '));
+  assert.equal(head.indexOf('LEN'), row.indexOf('01:02:05.457'));
+});
+
+function titles(state, shown) { // the two list titles over stubs
+  const scope = { state, visible: () => ({ length: shown }), setMb: () => 12.34, limitMb: () => 400, menuTitle: () => 'MENU', folderName: (path) => path };
+  return lift(['count', 'placeText', 'libTitle', 'kitTitle'], scope);
+}
+
+test('each list title gives the selected sample among its list, then its page', () => {
+  const state = { side: 'lib', sel: 123, setSel: 11, set: new Array(48).fill(1), setName: 'set-01', setPageSize: 10 };
+  const t = titles(state, 250);
+  assert.equal(t.libTitle(10), 'LIBRARY -- 124 of 250 -- page 13/25');
+  assert.equal(t.kitTitle(), 'KIT set-01 -- 12 of 48 -- page 2/5 -- 12.34 of 400 MB');
+  state.sel = 1233;
+  assert.equal(titles(state, 12345).libTitle(10), 'LIBRARY -- 1,234 of 12,345 -- page 124/1235');
+});
+
+test('the kit page comes from the rows of the kit list, not from those of the library', () => {
+  const state = { side: 'set', sel: 0, setSel: 11, set: new Array(48).fill(1), setName: 'set-01', pageSize: 10, setPageSize: 4 };
+  assert.equal(titles(state, 250).kitTitle(), 'KIT set-01 -- 12 of 48 -- page 3/12 -- 12.34 of 400 MB');
+});
+
+test('an empty list reads 0 of 0 on page 1/1', () => {
+  const state = { side: 'lib', sel: 0, setSel: 0, set: [], setName: 'set-01', setPageSize: 10 };
+  const t = titles(state, 0);
+  assert.equal(t.libTitle(10), 'LIBRARY -- 0 of 0 -- page 1/1');
+  assert.equal(t.kitTitle(), 'KIT set-01 -- 0 of 0 -- page 1/1 -- 12.34 of 400 MB');
+});

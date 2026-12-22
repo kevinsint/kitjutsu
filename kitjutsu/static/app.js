@@ -687,13 +687,13 @@ function setCells(w, rows) {
   state.setSel = clamp(state.setSel, 0, Math.max(0, state.set.length - 1));
   var nameW = w - 30; // the marks, the slot, the instrument, the length and the space before the frame
   var page = Math.floor(state.setSel / rows);
-  var cells = [span('d', cell(' folder: ' + exportFolder() + '/' + state.setName + '/', w)), span('h', cell('  ## ' + '  ' + fit('INST', 8) + ' ' + fit('NAME IN THE KIT', nameW) + ' LEN', w))];
+  var cells = [span('d', cell(' folder: ' + exportFolder() + '/' + state.setName + '/', w)), span('h', cell('  ## ' + '  ' + fit('NAME IN THE KIT', nameW) + ' ' + fit('INST', 8) + ' LEN', w))];
   for (var i = 0; i < rows; i++) {
     var index = page * rows + i;
     var s = index < state.set.length ? byId(state.set[index]) : null;
     if (!s) { cells.push(i === 0 && !state.set.length ? span('d', cell(' The kit is empty. Press Enter on a sample.', w)) : cell('', w)); continue; }
     var selected = index === state.setSel, flag = s.rejected ? 'x' : packName(s.id) ? 'R' : s.cut ? 'C' : ' ';
-    var text = cell((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + lengthText(s.len), w);
+    var text = cell((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + lengthText(s.len), w);
     cells.push(selected ? strike(s, span(state.side === 'set' ? 'on' : 'cur', text)) : s.rejected ? span('gone', text) : esc(text));
   }
   return cells;
@@ -705,8 +705,13 @@ function menuTitle() {
 function libTitle(rows) {
   if (state.menu && state.side === 'lib') return menuTitle();
   if (state.folders) return 'FOLDERS -- ' + folderName(state.folders.path);
-  var shown = visible().length;
-  return 'LIBRARY -- ' + count(shown) + ' of ' + count(samples.length) + ' -- page ' + (Math.floor(state.sel / rows) + 1) + '/' + Math.max(1, Math.ceil(shown / rows));
+  return 'LIBRARY -- ' + placeText(state.sel, visible().length, rows);
+}
+function kitTitle() { // its page counts the rows of the kit list, which are fewer than the library's when the info box shows
+  return 'KIT ' + state.setName + ' -- ' + placeText(state.setSel, state.set.length, state.setPageSize) + ' -- ' + setMb().toFixed(2) + ' of ' + limitMb() + ' MB';
+}
+function placeText(at, total, rows) { // "124 of 250 -- page 13/25": the selected row among its list, and its page
+  return count(total ? at + 1 : 0) + ' of ' + count(total) + ' -- page ' + (Math.floor(at / rows) + 1) + '/' + Math.max(1, Math.ceil(total / rows));
 }
 function mainLines() {
   var W = grid.W, wide = W >= 110;
@@ -721,7 +726,7 @@ function mainLines() {
   var menuSide = state.menu ? state.side : ''; // a menu takes the place of the list it opens on
   var lib = menuSide === 'lib' ? menuCells(Lw, rows) : state.folders ? folderCells(Lw, rows) : libCells(Lw, rows);
   var set = menuSide === 'set' ? menuCells(Rw, rows) : infoRows ? setCells(Rw, rows - infoRows - 1).concat(infoCells(Rw, infoRows)) : setCells(Rw, rows);
-  var setTitle = menuSide === 'set' ? menuTitle() : 'KIT ' + state.setName + ' -- ' + state.set.length + ' samples -- ' + setMb().toFixed(2) + ' of ' + limitMb() + ' MB';
+  var setTitle = menuSide === 'set' ? menuTitle() : kitTitle();
   var out = [titleLine(W)];
   if (wide) {
     out.push(span('f', '╔') + ruleHtml(libTitle(rows), Lw, state.side === 'lib') + span('f', '╦') + ruleHtml(setTitle, Rw, state.side === 'set') + span('f', '╗'));
