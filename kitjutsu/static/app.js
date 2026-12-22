@@ -468,7 +468,7 @@ function flow(items, W, lines) { // puts the key hints on a fixed number of line
 }
 function keysHtml(text) { return esc(text).replace(/\[\[ \]\]|\[[^\]]+\]/g, function (keyName) { return '<span class="k">' + keyName + '</span>'; }); } // the keys are cyan; [[ ]] names the two bracket keys
 var LEGENDS = {
-  pickText: ['type the words', '[Enter] apply', '[Esc] cancel'],
+  pickText: ['type the words', '[Left/Right] move in the words', '[Enter] apply', '[Esc] cancel'],
   pickList: ['type to make the list shorter', '[Left/Right] select', '[Enter] apply', '[Esc] cancel'],
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
@@ -693,10 +693,20 @@ function setCells(w, rows) {
     var s = index < state.set.length ? byId(state.set[index]) : null;
     if (!s) { cells.push(i === 0 && !state.set.length ? span('d', cell(' The kit is empty. Press Enter on a sample.', w)) : cell('', w)); continue; }
     var selected = index === state.setSel, flag = s.rejected ? 'x' : packName(s.id) ? 'R' : s.cut ? 'C' : ' ';
-    var text = cell((selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ' + fit(packName(s.id) || stem(s.name), nameW) + ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + lengthText(s.len), w);
+    var lead = (selected ? '>' : ' ') + (state.chosen.indexOf(s.id) !== -1 ? '+' : ' ') + pad2(index + 1) + ' ' + flag + ' ', tail = ' ' + fit(instText(s).toUpperCase(), 8) + ' ' + lengthText(s.len);
+    if (selected && state.picker && state.picker.field === 'r') { cells.push(strike(s, renameCell(lead, tail, nameW))); continue; }
+    var text = cell(lead + fit(packName(s.id) || stem(s.name), nameW) + tail, w);
     cells.push(selected ? strike(s, span(state.side === 'set' ? 'on' : 'cur', text)) : s.rejected ? span('gone', text) : esc(text));
   }
   return cells;
+}
+function caretView(q, at, w) { // a field of w characters: the words before the caret, the character under it, the words after; the caret is always in view
+  var from = Math.max(0, at - w + 1), shown = fit((q + ' ').slice(from, from + w), w), i = at - from;
+  return [shown.slice(0, i), shown.charAt(i), shown.slice(i + 1)];
+}
+function renameCell(lead, tail, nameW) { // the selected kit row while R edits its name: the name is a field, and a block is the caret
+  var parts = caretView(state.picker.q, state.picker.at, nameW);
+  return esc(lead) + span('cur', parts[0]) + span('on', parts[1]) + span('cur', parts[2]) + esc(tail + ' ');
 }
 function menuTitle() {
   if (state.menu === 'bulk') return 'EDIT -- ' + count(state.chosen.length) + ' selected';
@@ -1148,6 +1158,7 @@ function applyBulk(key, value) { // one sample after the other; a sample that th
 
 // ---------- picker: one line that filters a field, sets a field or takes words ----------
 var NEW_VALUE_RE = /^[a-z0-9 _-]{1,24}$/; // a new tag or instrument: the words the server takes
+var RENAME_HINT = ' NAME IN THE KIT: edit it on its row. An empty name gives the file name back.';
 var TEXT_LABELS = { n: ' NAME OF THE KIT: ', '/': ' WORDS IN THE NAME: ', r: ' NAME IN THE KIT (empty = the file name): ' };
 function pickerOptions(p) { // p: the one-line picker, or a value list of a menu
   p = p || state.picker;
@@ -1172,7 +1183,7 @@ function promptLine(W) {
   if (state.ask) return span('a', fit(' ' + state.ask.text, W));
   var p = state.picker;
   if (!p) return span('s', fit(' ' + state.status, W));
-  if (p.mode === 'text') return span('a', fit((p.label || TEXT_LABELS[p.field]) + p.q + '_' + (p.error ? '   ' + p.error : ''), W));
+  if (p.mode === 'text') return promptText(p, W);
   var options = pickerOptions();
   p.idx = clamp(p.idx, 0, Math.max(0, options.length - 1));
   var head = (p.mode === 'set' ? ' SET THE ' : ' FILTER BY ') + FIELDS[p.field].name.toUpperCase() + ': ' + p.q + '_  ';
@@ -1189,12 +1200,19 @@ function promptLine(W) {
   if (!options.length) html += span('d', p.mode === 'set' && (FIELDS[p.field].multi || FIELDS[p.field].open) ? 'Use letters, digits, spaces, - and _ only. 24 characters maximum.' : 'No value matches.');
   return html;
 }
+function promptText(p, W) { // a text prompt: its words, with a block on the letter under the caret, or _ when the caret is at the end
+  var why = p.error ? '   ' + p.error : '';
+  if (p.field === 'r') return span('a', fit(p.error ? ' NAME IN THE KIT: ' + p.error : RENAME_HINT, W)); // the words are in the kit row; a refusal takes the hint's place, so a narrow window shows it whole
+  var label = p.label || TEXT_LABELS[p.field], atEnd = p.at >= p.q.length;
+  var text = fit(label + p.q + (atEnd ? '_' : '') + why, W), i = label.length + p.at;
+  return atEnd ? span('a', text) : span('a', text.slice(0, i)) + span('on', text.charAt(i)) + span('a', text.slice(i + 1));
+}
 function openPicker(fieldKey, mode, label) { // label: the words before a text, when they change (a marker gives its time)
   if (mode === 'filter' && fieldKey === 'd') { openFolders(); return; }
   if (mode === 'set' && (fieldKey === 'l' || fieldKey === 'd')) { state.status = 'The ' + FIELDS[fieldKey].name.toLowerCase() + ' comes from the file. You cannot change it.'; render(); return; }
   if ((mode === 'set' || fieldKey === 'r') && !currentSample()) { state.status = 'No sample is selected.'; render(); return; }
-  var q = fieldKey === 'n' ? state.setName : fieldKey === 'r' ? packName(currentSample().id) : '';
-  state.picker = { field: fieldKey, mode: mode, q: q, idx: 0, error: '', label: label };
+  var q = fieldKey === 'n' ? state.setName : fieldKey === 'r' ? packName(currentSample().id) || stem(currentSample().name) : ''; // a rename starts from the name the row shows
+  state.picker = { field: fieldKey, mode: mode, q: q, at: q.length, idx: 0, error: '', label: label }; // at: the caret of a text prompt
   render();
 }
 function applyFilter(fieldKey, value) {
@@ -1255,11 +1273,21 @@ function pickerKey(ev) {
   p.error = '';
   if (ev.key === 'Escape') { state.picker = null; render(); return; }
   if (ev.key === 'Enter') { applyPicker(); return; }
-  if (ev.key === 'Backspace') { p.q = p.q.slice(0, -1); p.idx = 0; }
-  else if (p.mode !== 'text' && (ev.key === 'ArrowRight' || ev.key === 'ArrowDown')) p.idx += 1;
-  else if (p.mode !== 'text' && (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp')) p.idx = Math.max(0, p.idx - 1);
+  if (p.mode === 'text') textKey(p, ev.key);
+  else if (ev.key === 'Backspace') { p.q = p.q.slice(0, -1); p.idx = 0; }
+  else if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') p.idx += 1;
+  else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') p.idx = Math.max(0, p.idx - 1);
   else if (ev.key.length === 1 && p.q.length < 40) { p.q += ev.key; p.idx = 0; }
   render();
+}
+function textKey(p, k) { // a text prompt: the keys move the caret and change the words at it; another key does nothing
+  if (k === 'ArrowLeft') p.at = Math.max(0, p.at - 1);
+  else if (k === 'ArrowRight') p.at = Math.min(p.q.length, p.at + 1);
+  else if (k === 'Home') p.at = 0;
+  else if (k === 'End') p.at = p.q.length;
+  else if (k === 'Backspace' && p.at > 0) { p.q = p.q.slice(0, p.at - 1) + p.q.slice(p.at); p.at -= 1; }
+  else if (k === 'Delete') p.q = p.q.slice(0, p.at) + p.q.slice(p.at + 1);
+  else if (k.length === 1 && p.q.length < 40) { p.q = p.q.slice(0, p.at) + k + p.q.slice(p.at); p.at += 1; }
 }
 
 // ---------- a question on the prompt line: one key answers it, Escape cancels ----------
@@ -1318,8 +1346,10 @@ function removeFromSet() {
 }
 function renameInPack(words, p) { // only the exported file gets the name: the original file keeps its own
   var s = currentSample();
+  if (words === stem(s.name)) words = ''; // the field starts with the file name: left as it is, the sample has no name of its own
   if (words && !PACK_NAME.test(words)) { p.error = 'Use letters, digits, spaces, - and _ only. 32 characters maximum.'; return false; }
   if (state.set.indexOf(s.id) === -1) { p.error = 'Add the sample to the kit first.'; return false; }
+  if (words === packName(s.id)) { state.status = 'The name in the kit did not change.'; return true; }
   state.undo.push({ type: 'rename', id: s.id, name: packName(s.id) });
   if (words) state.names[String(s.id)] = words; else delete state.names[String(s.id)];
   state.status = words ? 'In the kit, ' + s.name + ' is now ' + words + '. The original file keeps its name.' : 'The kit uses the file name again: ' + s.name + '.';
