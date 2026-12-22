@@ -473,8 +473,8 @@ var LEGENDS = {
   folders: ['[Up/Down] move', '[Right] open the folder', '[Left] go up', '[Enter] show this folder and all its subfolders', '[Esc] close'],
   // the main screens: one column for each use, its name first; the library shows the keys of the list, the pack the keys of the pack
   edit: [['PART', '[Left/Right] move the start', '[Shift+Left/Right] the end', '[Alt+Up/Down] zoom', '[Enter] save the part'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Alt+Left/Right] 10 s', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[I S K E T] set a field', '[Esc] close']],
-  lib: [['MOVE', '[Up/Down] move and play', '[Page Up/Down] page', '[Alt+Left/Right] page', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
-  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Page Up/Down] page', '[Alt+Left/Right] page', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
+  lib: [['MOVE', '[Up/Down] move and play', '[Page Up/Down] page', '[Alt+Left/Right] page', 'click a row to select it', '[Tab] go to the kit', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[Enter] in or out of the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['LIST', '[F] filters', '[D] folders', '[Z] undo', '+ selected, * in the kit', 'x = marked to delete', '? = a guess from the sound']],
+  set: [['MOVE', '[Up/Down] move and play', '[Shift+Up/Down] move slot', '[Page Up/Down] page', '[Alt+Left/Right] page', 'click a row to select it', '[Tab] go to the library', '[.] settings', '[Cmd+L] address bar'], ['LISTEN', '[Space] pause or play on', '[Shift+Space] from the start', '[Left/Right] scrub', '[Shift+Left/Right] 10 s', '[Esc] stop', '[M] add marker', '[Shift+M] delete marker', '[[ ]] or [^ ç] jump to marker'], ['LOOP', '[O] off, beat, free', '[- =] tempo', '[B] beats'], ['SAMPLE', '[R] rename in the kit', '[S] select, [U] none', '[Cmd+Enter] edit (the selected)', '[Shift+I S K E T] set a field', '[Delete] mark to delete', '[Cmd+Delete] delete the marked'], ['KIT', '[Enter] out of the kit', '[N] name the kit', '[Cmd+E] export', '[Z] undo', 'R renamed, C cut, + selected', 'x = marked to delete', '? = a guess from the sound']],
   filters: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove the last filter', '[Space] pause or play on', '[F] or [Esc] close'],
   settings: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] remove a source folder', '[Space] pause or play on', '[.] or [Esc] close'],
   bulk: ['[Up/Down] choose', '[Enter] or the letter: the values', '[Backspace] deselect all', '[Space] pause or play on', '[Esc] close'],
@@ -723,9 +723,34 @@ function kitTitle() { // its page counts the rows of the kit list, which are few
 function placeText(at, total, rows) { // "124 of 250 -- page 13/25": the selected row among its list, and its page
   return count(total ? at + 1 : 0) + ' of ' + count(total) + ' -- page ' + (Math.floor(at / rows) + 1) + '/' + Math.max(1, Math.ceil(total / rows));
 }
+var LIST_TOP = 4; // the screen line of the first row of a list: above it, the title line, the top frame, the filters or folder line and the column heads
+function panes(W) { // the widths of the two lists: side by side in a wide window, else one at a time
+  var wide = W >= 110, Lw = wide ? Math.floor((W - 3) * 0.6) : W - 2;
+  return { wide: wide, Lw: Lw, Rw: wide ? W - 3 - Lw : W - 2 };
+}
+function rowAt(line, col) { // the list row at a cell of the screen: its side and the place of its sample; null for anything else
+  if (state.ask || state.picker || state.exportView || state.menu || state.folders || state.edit) return null;
+  var p = panes(grid.W), i = line - LIST_TOP;
+  var side = !p.wide ? (col >= 1 && col <= p.Lw ? state.side : '') : col >= 1 && col <= p.Lw ? 'lib' : col >= p.Lw + 2 && col <= p.Lw + 1 + p.Rw ? 'set' : '';
+  if (!side || i < 0) return null;
+  var lib = side === 'lib', rows = lib ? state.pageSize : state.setPageSize;
+  var index = Math.floor((lib ? state.sel : state.setSel) / rows) * rows + i;
+  return i < rows && index < (lib ? visible().length : state.set.length) ? { side: side, index: index } : null;
+}
+function selectRow(row) { // as Up and Down: the row is selected, on its side, and its sample plays
+  state.side = row.side;
+  if (row.side === 'lib') state.sel = row.index; else state.setSel = row.index;
+  render(); playSample(currentSample());
+}
+function onStageClick(ev) { // a click gives the keys back to the screen, and selects the list row under the pointer
+  if (!state.started) return;
+  $('stage').focus();
+  var box = $('screen').getBoundingClientRect();
+  var row = rowAt(Math.floor((ev.clientY - box.top) / grid.pitch), Math.floor((ev.clientX - box.left) / grid.charW));
+  if (row) selectRow(row);
+}
 function mainLines() {
-  var W = grid.W, wide = W >= 110;
-  var Lw = wide ? Math.floor((W - 3) * 0.6) : W - 2, Rw = wide ? W - 3 - Lw : W - 2;
+  var W = grid.W, widths = panes(W), wide = widths.wide, Lw = widths.Lw, Rw = widths.Rw;
   var keys = legend(W), waveRows = grid.H >= 30 ? 5 : 3;
   var room = grid.H - 8 - waveRows - keys.length; // the lines left for the lists, with no detail line under the waveform
   var hasInfo = wide && room >= 11; // the info box shows the details: the detail line goes, and its line goes to the lists
@@ -1941,7 +1966,7 @@ function boot() {
   window.addEventListener('resize', resize);
   window.addEventListener('pagehide', function () { if (viewReady) saveView(); }); // the playhead as it is when the page closes
   if (window.ResizeObserver) new ResizeObserver(resize).observe($('probe')); // a user style or a minimum font size changes the letter width
-  $('stage').addEventListener('click', function () { if (state.started) $('stage').focus(); });
+  $('stage').addEventListener('click', onStageClick);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(resize).catch(function (err) { console.error('kitjutsu: font load failed', err); });
   startScope();
   measure();

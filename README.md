@@ -62,8 +62,9 @@ back with their edits when you add it again. Kitjutsu remembers the folders.
 
 ## Keys
 
-Click **Start** once; then all the work is on the keyboard. The bottom of the
-screen always shows the keys of the current view.
+Click **Start** once; then all the work is on the keyboard. The mouse does one thing more:
+a click on a row of the library or of the kit selects it and plays it, as Up and Down do.
+The bottom of the screen always shows the keys of the current view.
 
 | Key | Action |
 |---|---|
