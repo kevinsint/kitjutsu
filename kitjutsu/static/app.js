@@ -39,6 +39,15 @@ function fit(text, n) { // exactly n characters: one line stays one line
   if (n <= 0) return '';
   return text.length > n ? text.slice(0, n - 1) + '~' : text + ' '.repeat(n - text.length);
 }
+function wrapWords(text, w) { // the words of text on lines of w characters at most; a longer word takes a line by itself
+  var lines = [];
+  text.split(' ').filter(Boolean).forEach(function (word) {
+    var last = lines.length - 1;
+    if (last >= 0 && (lines[last] + ' ' + word).length <= w) lines[last] += ' ' + word;
+    else lines.push(word);
+  });
+  return lines;
+}
 function cell(text, w) { return fit(text, w - 1) + (w > 0 ? ' ' : ''); } // a row of a pane: w characters, the last one a space before the frame
 function count(n) { return Number(n).toLocaleString('en-US'); }
 function energyBar(e) { return e == null ? '' : '▓'.repeat(e) + '░'.repeat(5 - e); }
@@ -433,11 +442,13 @@ function scanWords(before, st) { // one sentence when a scan phase starts or the
 }
 function folderName(path) { return path || 'all folders'; } // the top of the tree holds each source folder
 function exportFolder() { return (state.index && state.index.export) || 'no export folder yet'; } // where kits go, as the server names it
+var NO_FFMPEG = 'ffmpeg is not installed. Install it with brew install ffmpeg, then start Kitjutsu again.'; // no file is read without it
 function missingSources(st) { return ((st && st.sources) || []).filter(function (src) { return !src.ok; }).map(function (src) { return src.label; }); }
 function indexText() {
   var st = state.index;
   if (!st) return 'connecting...';
   if (!st.sources.length) return 'no source folder: press . to add one';
+  if (st.ffmpeg === false) return 'ffmpeg is not installed';
   var missing = missingSources(st);
   if (missing.length && !st.indexing) return 'not found: ' + missing.join(', ') + ' -- ' + count(st.samples) + ' samples';
   if (st.indexing && st.phase === 'files') return 'scanning ' + count(st.done) + ' of ' + count(st.total) + ' files';
@@ -655,7 +666,7 @@ function libCell(s, selected, c, w) {
 }
 function strike(s, html) { return s.rejected ? '<span class="strike">' + html + '</span>' : html; } // a marked row keeps its line through when selected
 function emptyLibText() {
-  if (!samples.length) return state.index && state.index.indexing ? ' The scan is running. The samples come in a moment.' : (state.index && state.index.sources && !state.index.sources.length ? ' No source folder yet. Press . for the settings, then A to add a folder.' : ' No sample in the library yet.');
+  if (!samples.length) return state.index && state.index.indexing ? ' The scan is running. The samples come in a moment.' : (state.index && state.index.sources && !state.index.sources.length ? ' No source folder yet. Press . for the settings, then A to add a folder.' : (state.index && state.index.ffmpeg === false ? ' ' + NO_FFMPEG : ' No sample in the library yet.'));
   return ' No sample matches. Press F to change the filters.';
 }
 function filterValueText(f) { return f.field === 'd' ? (f.value ? f.value + '/*' : folderName('')) : f.value; }
@@ -667,10 +678,11 @@ function libCells(w, rows) {
   var page = Math.floor(state.sel / rows);
   var filters = state.filters.map(filterText).join('  ');
   var cells = [span('d', cell(' filters: ' + (filters || 'none  (press F)'), w)), span('h', cell('     ' + libText(c, sortHead(1, 'NAME'), sortHead(2, 'INST'), sortHead(3, 'KEY'), sortHead(4, 'LEN'), sortHead(5, 'ENERGY'), sortHead(6, 'DATE')), w))];
+  var empty = list.length ? [] : wrapWords(emptyLibText(), w - 2); // a long sentence goes on the next rows: no word is cut
   for (var i = 0; i < rows; i++) {
     var s = list[page * rows + i];
     if (s) cells.push(libCell(s, page * rows + i === state.sel, c, w));
-    else cells.push(i === 0 && !list.length ? span('d', cell(emptyLibText(), w)) : cell('', w));
+    else cells.push(i < empty.length ? span('d', cell(' ' + empty[i], w)) : cell('', w));
   }
   return cells;
 }
@@ -1853,7 +1865,7 @@ function start() {
   $('startLayer').hidden = true;
   ensureAudio();
   $('stage').focus();
-  state.status = (samples.length ? (viewRestored ? 'Back where you left off.' : 'The keyboard is active. Press Down to hear the next sample.') : 'The keyboard is active. The library is still loading.') + ' Command+L or Control+L goes to the address bar.';
+  state.status = (samples.length ? (viewRestored ? 'Back where you left off.' : 'The keyboard is active. Press Down to hear the next sample.') : (state.index && state.index.ffmpeg === false ? NO_FFMPEG : 'The keyboard is active. The library is still loading.')) + ' Command+L or Control+L goes to the address bar.';
   var s = currentSample(); // the sound starts where it was when the user left
   if (s && lastStop && lastStop.id === s.id) playFrom(s, clamp(lastStop.time - baseOf(s), 0, Math.max(0, s.len - 0.05)));
   else playSample(s);
@@ -1966,6 +1978,7 @@ function pollStatus(polls) { // follows the scan; the list reloads now and then 
     var wasIndexing = state.index && state.index.indexing, said = scanWords(state.index, st);
     state.index = st;
     if (!st.sources.length) said = 'No source folder yet. Press . for the settings, then A to add a folder.';
+    else if (st.ffmpeg === false) said = NO_FFMPEG;
     else if (!st.indexing && missingSources(st).length) said = 'Not found: ' + missingSources(st).join(', ') + '. Plug the drive in, or press . to remove the folder.';
     if (state.keepStatus) { state.keepStatus = false; said = ''; } // the sentence of the user's own change is heard first
     if (said && state.started) state.status = said; // the screen reader hears the phase (the title line is hidden from it); before Start, the Start hint stays

@@ -23,13 +23,13 @@ function lift(names, scope = {}) {
   return new Function(...Object.keys(scope), body)(...Object.values(scope));
 }
 
-const NAMES = ['esc', 'span', 'pad2', 'fit', 'cell', 'energyBar', 'keyText', 'instText', 'stem', 'lengthText', 'libColumns', 'libText', 'strike', 'libCell', 'libCells', 'setCells', 'sortHead', 'packName'];
+const NAMES = ['esc', 'span', 'pad2', 'fit', 'cell', 'wrapWords', 'energyBar', 'keyText', 'instText', 'stem', 'lengthText', 'libColumns', 'libText', 'strike', 'libCell', 'libCells', 'setCells', 'sortHead', 'packName'];
 const FULL = { id: 1, name: 'KICK_deep_and_long_name_of_a_sample.wav', inst: 'kick', key: 'Cm', len: 3725.4567, energy: 3, date: '2026-12-01', rejected: false };
 const BARE = { id: 2, name: 'x.wav', inst: 'perc', key: '', len: 0.25, energy: null, date: '', rejected: false };
-function page() {
+function page(emptyText = '', list = [FULL, BARE]) {
   const state = { side: 'lib', sel: 0, chosen: [], set: [1, 2], setSel: 0, names: {}, filters: [], sort: null, index: null };
-  const scope = { state, BOLD: { on: true }, samples: [FULL, BARE], visible: () => [FULL, BARE], byId: (id) => (id === 1 ? FULL : BARE),
-    clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), exportFolder: () => 'Digitakt', filterText: () => '', emptyLibText: () => '' };
+  const scope = { state, BOLD: { on: true }, samples: list, visible: () => list, byId: (id) => (id === 1 ? FULL : BARE),
+    clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), exportFolder: () => 'Digitakt', filterText: () => '', emptyLibText: () => emptyText };
   return { ...lift(NAMES, scope), state };
 }
 const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -138,4 +138,24 @@ test('an empty list reads 0 of 0 on page 1/1', () => {
   const t = titles(state, 0);
   assert.equal(t.libTitle(10), 'LIBRARY -- 0 of 0 -- page 1/1');
   assert.equal(t.kitTitle(), 'KIT set-01 -- 0 of 0 -- page 1/1 -- 12.34 of 400 MB');
+});
+
+test('the text of an empty library goes on the next rows when the pane is narrow, and no word is cut', () => {
+  const text = ' ffmpeg is not installed. Install it with brew install ffmpeg, then start Kitjutsu again.';
+  for (let w = 30; w <= 140; w++) {
+    const rows = page(text, []).libCells(w, 6).map(plain);
+    for (const row of rows) assert.equal(row.length, w, 'w ' + w);
+    const said = rows.slice(2).map((row) => row.trim()).filter(Boolean);
+    assert.equal(said.join(' '), text.trim(), 'w ' + w);
+    assert.equal(said.length, w >= 90 ? 1 : said.length, 'one row when it fits, w ' + w);
+    for (const row of rows.slice(2)) assert.ok(row.startsWith(' ') && row.endsWith(' '), 'w ' + w + ': ' + JSON.stringify(row));
+  }
+});
+
+test('wrapWords keeps every word, and a word longer than the line takes a line by itself', () => {
+  const { wrapWords } = page();
+  assert.deepEqual(wrapWords('one two three', 7), ['one two', 'three']);
+  assert.deepEqual(wrapWords('one two three', 80), ['one two three']);
+  assert.deepEqual(wrapWords('a-very-long-word no', 5), ['a-very-long-word', 'no']);
+  assert.deepEqual(wrapWords('  ', 5), []);
 });

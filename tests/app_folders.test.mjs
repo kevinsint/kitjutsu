@@ -44,3 +44,30 @@ test('no folder of one computer is written in the page', () => {
   assert.doesNotMatch(SOURCE, /~\//);
   assert.doesNotMatch(SOURCE, /'Assets|Assets\//);
 });
+
+test('with no ffmpeg, the title and the empty library say it and how to install it', () => {
+  const state = { index: { indexing: false, phase: 'idle', samples: 0, errors: 3, ffmpeg: false, sources: [{ label: 'Samples', ok: true }] } };
+  const line = SOURCE.split('\n').find((text) => text.startsWith('var NO_FFMPEG'));
+  assert.ok(line, 'var NO_FFMPEG in app.js');
+  const body = line + '\n' + ['count', 'missingSources', 'indexText', 'emptyLibText'].map(functionSource).join('\n')
+    + '\nreturn { NO_FFMPEG, indexText, emptyLibText };';
+  const { NO_FFMPEG, indexText, emptyLibText } = new Function('state', 'samples', body)(state, []);
+  assert.equal(NO_FFMPEG, 'ffmpeg is not installed. Install it with brew install ffmpeg, then start Kitjutsu again.');
+  assert.equal(indexText(), 'ffmpeg is not installed');
+  assert.equal(emptyLibText(), ' ' + NO_FFMPEG);
+
+  state.index.sources = []; // the first thing to do is still to add a folder
+  assert.match(emptyLibText(), /No source folder yet/);
+
+  state.index = { ...state.index, ffmpeg: true, sources: [{ label: 'Samples', ok: true }] };
+  assert.equal(indexText(), '0 samples, 3 unreadable');
+  assert.equal(emptyLibText(), ' No sample in the library yet.');
+
+  delete state.index.ffmpeg; // an older server says nothing about ffmpeg: no false alarm
+  assert.equal(indexText(), '0 samples, 3 unreadable');
+});
+
+test('after Start with no ffmpeg, the first sentence says it, not that the library loads', () => {
+  const start = functionSource('start');
+  assert.match(start, /state\.index && state\.index\.ffmpeg === false \? NO_FFMPEG/);
+});

@@ -15,11 +15,12 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, settings
+from . import __version__, library, settings
 from .app import DEFAULT_PORT, make_app
 from .server import serve
 
 NO_SOURCE_HINT = "no source folder yet: press . in the page to add the folders of your samples"
+NO_FFMPEG_HINT = "ffmpeg is not installed: install it with brew install ffmpeg, then start Kitjutsu again"
 # The sound guesses need all four in the running interpreter: pip install 'kitjutsu[ml]'.
 ML_MODULES = ("numpy", "torch", "transformers", "essentia")
 EXIT_USAGE = 2
@@ -137,5 +138,7 @@ def main(argv=None) -> int:
         return EXIT_USAGE
     if not sources:
         print(f"kitjutsu: {NO_SOURCE_HINT}", file=sys.stderr)
+    if not library.tools_found():
+        print(f"kitjutsu: {NO_FFMPEG_HINT}", file=sys.stderr)
     app = make_app(sources, export, data_dir, trash_dir, guess_python=guess_python(), port=args.port)
     return serve(app, host=args.host, port=args.port, open_browser=not args.no_browser)

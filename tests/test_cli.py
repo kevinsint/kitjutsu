@@ -80,6 +80,17 @@ class FolderTests(CliTestCase):
         self.assertIn("press . in the page", stderr)
         self.assertEqual(self.library().sources, [])
 
+    def test_a_start_with_no_ffmpeg_says_how_to_install_it(self):
+        with unittest.mock.patch.object(cli.library, "FFMPEG", "a-tool-that-is-not-installed"):
+            code, stderr = self.run_cli(str(self.samples))
+        self.assertEqual(code, 0)  # the page opens and says it too
+        self.assertIn("ffmpeg is not installed", stderr)
+        self.assertIn("brew install ffmpeg", stderr)
+
+    def test_a_start_with_ffmpeg_says_nothing_about_it(self):
+        _, stderr = self.run_cli(str(self.samples))
+        self.assertNotIn("ffmpeg", stderr)
+
     def test_a_missing_folder_is_refused(self):
         code, stderr = self.run_cli(str(self.root / "Nowhere"))
         self.assertEqual(code, 2)

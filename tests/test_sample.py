@@ -262,10 +262,16 @@ class EnergyTests(SampleTestCase):
         make_audio(silent, "anullsrc=r=44100:cl=stereo", ["-t", "0.5", "-c:a", "pcm_s16le", "-f", "wav"])
         self.assertEqual(library.measure_energy(silent), 1)
 
+    def test_status_says_when_ffmpeg_or_ffprobe_is_not_installed(self):
+        self.assertTrue(self.http.get("/api/status").get_json()["ffmpeg"])
+        for tool in ("FFMPEG", "FFPROBE"):
+            with self.subTest(tool=tool), unittest.mock.patch.object(library, tool, "a-tool-that-is-not-installed"):
+                self.assertFalse(self.http.get("/api/status").get_json()["ffmpeg"])
+
     def test_status_is_idle_after_a_scan(self):
         status = self.http.get("/api/status").get_json()
         self.assertEqual(set(status), {"indexing", "phase", "done", "total", "samples", "errors", "guesses",
-                                       "sources", "export"})
+                                       "sources", "export", "ffmpeg"})
         self.assertEqual((status["indexing"], status["phase"]), (False, "idle"))
         self.assertEqual(status["sources"], [{"label": "Assets", "ok": True}])
         self.assertEqual(status["export"], "Assets/Digitakt")  # names, as the page shows them

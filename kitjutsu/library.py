@@ -45,6 +45,13 @@ def resolve_tool(name: str) -> str:
 
 FFMPEG = resolve_tool("ffmpeg")
 FFPROBE = resolve_tool("ffprobe")
+
+
+def tools_found() -> bool:
+    """True when ffmpeg and ffprobe can run. Without them no file is read: the start and the page say so."""
+    return all(shutil.which(tool) for tool in (FFMPEG, FFPROBE))
+
+
 PROBE_TIMEOUT_S = 30
 ENERGY_TIMEOUT_S = 60
 TRANSCODE_TIMEOUT_S = 120
@@ -799,7 +806,7 @@ class Library:
             visible = conn.execute(VISIBLE_SQL, {"id": None}).fetchall()
         return {**progress, "samples": len(visible),
                 "sources": [{"label": label, "ok": path.is_dir()} for _, path, label in self._active_sources()],
-                "export": self.export_label()}
+                "export": self.export_label(), "ffmpeg": tools_found()}
 
     def export_label(self) -> str | None:
         return folder_label(self.export_root, self._labelled()) if self.export_root else None
