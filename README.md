@@ -99,6 +99,15 @@ The bottom of the screen always shows the keys of the current view.
 | R, N | In the kit: rename a sample, name the kit |
 | Cmd+E | Export the kit |
 
+## Put the kit on the Digitakt
+
+Cmd+E writes the kit as a folder of WAV files in the export folder. Send that folder to the Digitakt
+with [Elektron Transfer](https://www.elektron.se/support-downloads/transfer), Elektron's app for macOS and Windows.
+
+1. Connect the Digitakt to the computer by USB. On the Digitakt, set SETTINGS > SYSTEM > USB CONFIG to USB MIDI.
+2. In Transfer, choose the Digitakt for MIDI IN and MIDI OUT, then press CONNECT.
+3. Drag the kit folder onto the DROP page.
+
 ## Accessibility
 
 - Every action works from the keyboard. Cmd+L (or Ctrl+L) moves the focus to the address bar and out of the page.
