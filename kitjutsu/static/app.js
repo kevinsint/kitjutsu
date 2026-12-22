@@ -66,7 +66,8 @@ var state = {
   started: false, side: 'lib', sel: 0, setSel: 0, pageSize: 10, filters: [], set: [], setName: 'set-01',
   format: 'digitakt2', names: {}, picker: null, ask: null, folders: null, chosen: [], menu: null, menuSel: 0, menuPick: null, edit: null, exportView: null, undo: [],
   status: 'Loading the library...', sort: null, loop: { mode: 'off', bpm: 120, beats: 1 }, index: null,
-  exporting: false, savingPart: false, polling: false, keepStatus: false, sources: [], exportPath: null
+  exporting: false, savingPart: false, polling: false, keepStatus: false, sources: [], exportPath: null,
+  shift: false // Shift is held: the key list shows only the keys that take it
 };
 
 function byId(id) { return sampleMap.get(id); }
@@ -490,6 +491,15 @@ function legendItems() {
   return [].concat.apply([], legendGroups().map(function (g) { return g.slice(1); })); // the screen reader hears the keys without the column names
 }
 function legendGroups() { return state.edit ? LEGENDS.edit : LEGENDS[state.side]; } // the main screens, once legendItems found no other view
+function shiftGroups(groups) { // while Shift is held: only the keys that take Shift, under the names of their columns
+  return groups.map(function (g) { return g.filter(function (text, i) { return i === 0 || text.indexOf('[Shift+') !== -1; }); }).filter(function (g) { return g.length > 1; });
+}
+function onShift(ev) { // every key event says if Shift is down; a blur has no such field, and Shift can go up outside the window
+  var held = !!ev.shiftKey;
+  if (!state.started || state.shift === held) return;
+  state.shift = held;
+  render();
+}
 function legendColumns(groups, W) { // each line is a list of cells; a column name is a head cell. The columns that do not fit go below
   var cols = groups.map(function (g) { return { g: g, w: Math.min(W - 1, Math.max.apply(null, g.map(function (t) { return t.length; })) + 2) }; });
   var bands = [], band = [], used = 1;
@@ -511,7 +521,7 @@ function legendHeight(W) { return Math.max(legendColumns(LEGENDS.lib, W).length,
 function legend(W) {
   var height = legendHeight(W), main = !state.ask && !state.picker && !state.exportView && !state.menu && !state.folders;
   if (!main) return flow(legendItems(), W, height);
-  var lines = legendColumns(legendGroups(), W).map(function (cells) {
+  var lines = legendColumns(state.shift ? shiftGroups(legendGroups()) : legendGroups(), W).map(function (cells) {
     return cells.map(function (c) { return c.head ? span('s', c.text) : '<span class="d">' + keysHtml(c.text) + '</span>'; }).join('');
   });
   while (lines.length < height) lines.push(fit('', W));
@@ -1962,6 +1972,8 @@ function followScan() { // one poll loop at a time: a change of the folders star
 }
 function boot() {
   document.addEventListener('keydown', onKey);
+  ['keydown', 'keyup'].forEach(function (type) { document.addEventListener(type, onShift); });
+  window.addEventListener('blur', onShift);
   $('start').addEventListener('click', start);
   window.addEventListener('resize', resize);
   window.addEventListener('pagehide', function () { if (viewReady) saveView(); }); // the playhead as it is when the page closes
