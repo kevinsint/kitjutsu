@@ -1,6 +1,6 @@
 # Kitjutsu
 
-![Kitjutsu](docs/screenshot.png)
+![Kitjutsu](https://raw.githubusercontent.com/kevinsint/kitjutsu/main/docs/screenshot.png)
 
 Kitjutsu lets you listen to a large sample library fast, from the keyboard, and
 build sample kits for the Elektron Digitakt and Digitakt II.
@@ -16,29 +16,42 @@ build sample kits for the Elektron Digitakt and Digitakt II.
 Kitjutsu runs on your computer: a small local server and a page in your browser.
 It never overwrites your audio files: a cut is saved as a new file, and a deleted file goes to the Trash.
 
-## Requirements
+## Install
 
-- macOS. Linux should work but is not tested.
-- [ffmpeg](https://ffmpeg.org): `brew install ffmpeg`
-- [uv](https://docs.astral.sh/uv/): `curl -LsSf https://astral.sh/uv/install.sh | sh`
+On macOS with [Homebrew](https://brew.sh), one command installs Kitjutsu with ffmpeg and Python:
+
+```sh
+brew install kevinsint/tap/kitjutsu
+```
+
+Update it with `brew upgrade kitjutsu`.
+
+### With uv, and the sound guesses
+
+The Homebrew install has no sound guesses. For them, or on Linux, install with [uv](https://docs.astral.sh/uv/).
+
+- [ffmpeg](https://ffmpeg.org) comes first: `brew install ffmpeg`
+- uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`
 - Python 3.12 or later (uv installs it when it is missing).
 - For the sound guesses: Python 3.14, on macOS 15 or later with Apple silicon, or on Linux x86-64.
   These are the platforms that have wheels of both torch and Essentia.
 
-## Install
-
 ```sh
-uv tool install git+https://github.com/kevinsint/kitjutsu
+uv tool install kitjutsu
 ```
 
 With the sound guesses (torch is a large package, and the CLAP model, about 780 MB, downloads on the first scan):
 
 ```sh
-uv tool install --python 3.14 'kitjutsu[ml] @ git+https://github.com/kevinsint/kitjutsu'
+uv tool install --python 3.14 'kitjutsu[ml]'
 ```
 
 Essentia is published only as a development release, with wheels for Python 3.14:
 the extra pins that exact release, so no pre-release flag is necessary.
+
+Update it with `uv tool upgrade kitjutsu`.
+
+Kitjutsu runs on macOS. Linux should work but is not tested. Windows is not supported.
 
 ## Run
 
