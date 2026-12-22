@@ -491,8 +491,19 @@ function legendItems() {
   return [].concat.apply([], legendGroups().map(function (g) { return g.slice(1); })); // the screen reader hears the keys without the column names
 }
 function legendGroups() { return state.edit ? LEGENDS.edit : LEGENDS[state.side]; } // the main screens, once legendItems found no other view
-function shiftGroups(groups) { // while Shift is held: only the keys that take Shift, under the names of their columns
-  return groups.map(function (g) { return g.filter(function (text, i) { return i === 0 || text.indexOf('[Shift+') !== -1; }); }).filter(function (g) { return g.length > 1; });
+var SHIFT_DETAILS = { // with Shift held the key list has room: each short Shift line becomes its full words, one line for each key
+  '[Shift+Space] from the start': ['[Shift+Space] play from the start'],
+  '[Shift+Left/Right] 10 s': ['[Shift+Left/Right] jump 10 s back or on'],
+  '[Shift+M] delete marker': ['[Shift+M] delete the nearest marker'],
+  '[Shift+Up/Down] move slot': ['[Shift+Up/Down] move the sample up or down in the kit'],
+  '[Shift+Left/Right] the end': ['[Shift+Left/Right] move the end of the part'],
+  '[Shift+I S K E T] set a field': ['[Shift+I] set the instrument', '[Shift+S] set the style', '[Shift+K] set the key', '[Shift+E] set the energy', '[Shift+T] add or remove a tag']
+};
+function shiftGroups(groups) { // while Shift is held: only the keys that take Shift, in full words, under the names of their columns
+  return groups.map(function (g) {
+    var lines = g.slice(1).filter(function (text) { return text.indexOf('[Shift+') !== -1; });
+    return [g[0]].concat.apply([g[0]], lines.map(function (text) { return SHIFT_DETAILS[text] || [text]; }));
+  }).filter(function (g) { return g.length > 1; });
 }
 function onShift(ev) { // every key event says if Shift is down; a blur has no such field, and Shift can go up outside the window
   var held = !!ev.shiftKey;
